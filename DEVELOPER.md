@@ -537,6 +537,8 @@ MV3 browser extension under `companion/` that injects a floating action menu on 
 
 Two interface modes (`uiMode`). **Simplified** — five buttons, plain wording, and `Auto` asks before it overwrites. **Expert** — all seven under their product names, nothing asks. Derived, never migrated: an already-paired install lands in expert, a fresh one in simplified.
 
+In-page code: **classic** scripts under `companion/content/`, injected in the order of `lib/watch-files.js`. One file per responsibility since 1.7.3 — `constellation.js` (ring geometry, pure maths), `ui-shell.js` (shared state, `t()`, overlay layers), `fab-menu.js`, `fab-rings.js` (`composeRings()`), `fab-badge.js`, `ui-config.js`, `series-actions.js` — with `page-ui.js` keeping only the assembly of the closed shadow root. No `import` is possible there, so a module **defines** its global at load and **reads** another's only from a callback. Details in [companion/DEVELOPER.md](./companion/DEVELOPER.md).
+
 #### Server surface (MetaKavita)
 
 | Piece | Role |
@@ -573,7 +575,7 @@ HTTPS Kavita + HTTP MetaKavita: browsers block the HTTP iframe. Companion opens 
 - `tests/test_manual_review_streaming.py` — streaming park / finalize
 - `tests/test_companion_hardening.py` — scans **every shipped script** (set derived from `pack.mjs`'s `INCLUDE`), not one file at a time
 - `tests/test_routes_series_cover.py` — who decides the searched series name
-- `node --test companion/tests/*.test.mjs` — 120 behaviour tests for the extension, run by the `companion` CI job
+- `node --test companion/tests/*.test.mjs` — 170 behaviour tests for the extension, run by the `companion` CI job. `constellation-math.test.mjs` exercises the ring geometry with **no page mounted** (`content/constellation.js` is pure maths), `ui-modules.test.mjs` the seams between the modules `page-ui.js` was split into
 
 #### Packing the extension
 
@@ -1499,6 +1501,8 @@ Extension MV3 sous `companion/` qui injecte un menu flottant sur les **fiches s�
 
 Deux modes d'interface (`uiMode`). **Simplifié** — cinq boutons, libellés en clair, et `Auto` demande avant d'écraser. **Expert** — les sept sous leurs noms produit, rien ne demande. Déduit, jamais migré : une installation déjà appairée part en expert, une neuve en simplifié.
 
+Code injecté dans la page : des scripts **classiques** sous `companion/content/`, chargés dans l'ordre de `lib/watch-files.js`. Un fichier par responsabilité depuis la 1.7.3 — `constellation.js` (géométrie des couronnes, calcul pur), `ui-shell.js` (état partagé, `t()`, calques d'overlay), `fab-menu.js`, `fab-rings.js` (`composeRings()`), `fab-badge.js`, `ui-config.js`, `series-actions.js` — `page-ui.js` ne gardant que l'assemblage du shadow root fermé. Aucun `import` n'y est possible : un module **définit** sa globale au chargement et ne **lit** celle d'un autre que dans un callback. Détails dans [companion/DEVELOPER.md](./companion/DEVELOPER.md).
+
 #### Surface serveur (MetaKavita)
 
 | Élément | Rôle |
@@ -1534,7 +1538,7 @@ HTTPS Kavita + HTTP MetaKavita : le navigateur bloque l’iframe HTTP. Companion
 - `tests/test_sync_queue_priority.py` — `put_front` / remplacement pending
 - `tests/test_companion_hardening.py` — scanne **tous les scripts livrés** (périmètre dérivé de l'`INCLUDE` de `pack.mjs`), et non un fichier à la fois
 - `tests/test_routes_series_cover.py` — qui décide du nom de série cherché
-- `node --test companion/tests/*.test.mjs` — 120 tests de comportement de l'extension, joués par le job CI `companion`
+- `node --test companion/tests/*.test.mjs` — 170 tests de comportement de l'extension, joués par le job CI `companion`. `constellation-math.test.mjs` éprouve la géométrie des couronnes **sans monter de page** (`content/constellation.js` est du calcul pur), `ui-modules.test.mjs` les coutures entre les modules issus du découpage de `page-ui.js`
 - `tests/test_manual_review_streaming.py` — park streaming / finalize
 
 #### Pack de l’extension

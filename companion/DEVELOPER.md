@@ -12,7 +12,14 @@ companion/
 ├── options.html|js|css        # Toolbar popup + options page
 ├── content/                   # Classic scripts, injected in this order
 │   ├── base.js                # Page toast + cover cache-bust
-│   ├── page-ui.js             # Closed shadow root: FABs, config panel, overlay layers
+│   ├── constellation.js       # Ring geometry — pure maths, no DOM, no chrome
+│   ├── ui-shell.js            # Shared state, translations, overlay layers
+│   ├── fab-menu.js            # Icons, stack markup, labels, open/close
+│   ├── fab-rings.js           # composeRings() + placement (the only writer of --x/--y)
+│   ├── fab-badge.js           # Status dot on the logo
+│   ├── ui-config.js           # Settings panel: markup, fields, Save / Test / Enable
+│   ├── series-actions.js      # Webhook, Super Review, cover, MetaKavita navigations
+│   ├── page-ui.js             # Assembly only: closed shadow root + mount/unmount
 │   ├── overlay-mr.js          # Super Review iframe + postMessage bridge
 │   ├── overlay-cover.js       # Cover picker
 │   └── watch.js               # SPA router only: mounts/unmounts, single Escape handler
@@ -27,19 +34,38 @@ companion/
 └── dist/                      # Generated artifacts (not source of truth)
 ```
 
-**Only UI path:** the five `content/*.js` injected as registered content scripts on enabled Kavita origins. The `overlay/` iframe that predated them was removed in 1.0.27 — nothing loaded it any more, yet it kept shipping in both zips along with the unauthenticated `postMessage` bridge that served it.
+**Only UI path:** the `content/*.js` injected as registered content scripts on enabled Kavita origins. The `overlay/` iframe that predated them was removed in 1.0.27 — nothing loaded it any more, yet it kept shipping in both zips along with the unauthenticated `postMessage` bridge that served it.
 
 ### The coupling rule for `content/`
 
-These are five **classic** scripts run in sequence in the same isolated world. Nothing in the language guarantees the order, so:
+These are **classic** scripts run in sequence in the same isolated world. Nothing in the language guarantees the order, so:
 
 > A file **defines** its globals at load time. It only **reads** another file's global from inside a callback (click, message, navigation).
 
-`watch.js` is the sole exception — it bootstraps — and therefore loads last. `lib/watch-files.js` is the single source for that list (it used to be duplicated between `registerContentScripts` and `executeScript`), and the tests import it so they load the scripts in production order. Two tests enforce the rule: each file must load alone without throwing, and `WATCH_FILES` must equal `content/*.js`.
+In practice each module opens with lazy accessors — `const shell = () => window.__mkCompanionUiShell;` — defined at load and dereferenced only when something is clicked, mounted or answered. An `import` is not an option here (see the next section), so a shared object replaces a shared closure: `ui-shell.js` publishes `state`, and every other module reads and mutates *that* rather than keeping a copy.
+
+`watch.js` is the sole exception — it bootstraps — and therefore loads last. `lib/watch-files.js` is the single source for that list (it used to be duplicated between `registerContentScripts` and `executeScript`), and the tests import it so they load the scripts in production order. Three tests enforce the rule: each file must load alone without throwing, each must publish its global when loaded alone, and `WATCH_FILES` must equal `content/*.js`.
+
+### Who owns what, under `content/`
+
+`page-ui.js` carried all of it in 1 305 lines — geometry, button composition, badge, settings panel, actions and the CSS of each. It now assembles and nothing else: it asks every module for its stylesheet and its markup, collects the nodes once, lets each module wire its own buttons, and exposes the five entry points `watch.js` calls.
+
+| File | Decides | Publishes |
+|---|---|---|
+| `constellation.js` | where a disc goes, given ring sizes and the viewport | `__mkCompanionConstellation` |
+| `ui-shell.js` | shared state, `t()`, `uiAlive()`, overlay layers | `__mkCompanionUiShell` |
+| `fab-menu.js` | the stack's DOM, icons, per-mode labels, open/close | `__mkCompanionFabMenu` |
+| `fab-rings.js` | which buttons exist and in which ring; applies the placement | `__mkCompanionFabRings` |
+| `fab-badge.js` | the dot's attributes and its accessible name | `__mkCompanionFabBadge` |
+| `ui-config.js` | the panel, its fields, Save / Test / Enable, `uiBootstrap` | `__mkCompanionUiConfig` |
+| `series-actions.js` | webhook, Super Review, cover picker, navigations | `__mkCompanionSeriesActions` |
+| `page-ui.js` | assembly and lifecycle | `__mkCompanionPageUI` |
+
+**The CSS is split the same way**, each module returning its own rules from a `css()` *function* — called at mount, which is what lets `fab-menu.js` read the disc diameters from `constellation.js` instead of repeating them. `ui-modules.test.mjs` pins one owner per rule family, so a block copied instead of moved fails rather than silently applying twice.
 
 ### Rules the checks enforce
 
-- **No second copy.** `content/page-ui.js` used to carry its own FR/EN table *and* its own copy of four URL helpers. The table is now served by the worker (`uiBootstrap`) and the helpers live behind `urlInfo` — `selfcheck-i18n.mjs` now refuses a second `const FR = {` anywhere, and `test_companion_hardening.py` asserts each helper is defined exactly once.
+- **No second copy.** `content/page-ui.js` used to carry its own FR/EN table *and* its own copy of four URL helpers. The table is now served by the worker (`uiBootstrap`) and the helpers live behind `urlInfo` — `selfcheck-i18n.mjs` now refuses a second `const FR = {` anywhere, and `test_companion_hardening.py` asserts each helper is defined exactly once. The same applies to the split of `page-ui.js`: the disc diameters are read from `constellation.js` by the CSS that sizes them, and each rule family has exactly one owning module.
 - **No `import` under `content/`.** It survives packing and `verify-dist`, then breaks the extension at runtime, silently. The CI syntax pass is split in two for exactly this: classic for `content/**`, `--input-type=module` for `background.js` + `lib/**`.
 - **`dist/*.zip` is built by hand.** Repack (`node companion/scripts/pack.mjs`) in the same commit as any source change — `verify-dist.mjs` compares byte for byte.
 
@@ -50,7 +76,12 @@ These are five **classic** scripts run in sequence in the same isolated world. N
 ```
 ┌──────────────────────── Kavita tab ────────────────────────┐
 │  base.js        toast, cover cache-bust                    │
-│  page-ui.js     closed shadow root, FABs, createOverlayLayer│
+│  constellation  ring geometry (pure)                       │
+│  ui-shell.js    shared state, t(), createOverlayLayer      │
+│  fab-*.js       menu, rings, badge                         │
+│  ui-config.js   settings panel                             │
+│  series-actions webhook, Super Review, cover, navigations  │
+│  page-ui.js     closed shadow root, assembly, lifecycle    │
 │  overlay-mr.js  Super Review + postMessage bridge          │
 │  overlay-cover  cover picker                               │
 │  watch.js       SPA router, Escape                         │
@@ -68,7 +99,7 @@ These are five **classic** scripts run in sequence in the same isolated world. N
 
 **Handler signature:** a handler **returns** its response; it never receives `sendResponse`. That is what makes it verifiable outside a browser — a `sendResponse` parameter would force every test to simulate the message channel to observe anything.
 
-**Overlays live in the closed shadow root.** The handle is never exposed: `page-ui.js` hands out `createOverlayLayer(name, onDestroy) → { node, destroy }`. Layers are **siblings of `.wrap`**, never inside it — `.fab-stack` carries a `transform`, and a transformed ancestor changes the containing block of a `position: fixed` child. Each layer re-declares `pointer-events` (`.wrap` sets it to `none`), and ids are scoped to the shadow root, so `document.getElementById` no longer finds anything of ours.
+**Overlays live in the closed shadow root.** The handle is never exposed: `ui-shell.js` hands out `createOverlayLayer(name, onDestroy) → { node, destroy }`, and `page-ui.js` re-exports it to the overlays through a wrapper (taking it by reference at load time would read another file's global too early). Layers are **siblings of `.wrap`**, never inside it — `.fab-stack` carries a `transform`, and a transformed ancestor changes the containing block of a `position: fixed` child. Each layer re-declares `pointer-events` (`.wrap` sets it to `none`), and ids are scoped to the shadow root, so `document.getElementById` no longer finds anything of ours.
 
 1. User enables a Kavita origin → stored in `kavitaOrigins` + host permission.
 2. `background.js` registers content scripts via `chrome.scripting.registerContentScripts` for those origins.
@@ -91,7 +122,7 @@ Does **not** match `/manga/…`, `/book/…`, `/chapter/…`. Leaving a series p
 
 ## FAB menu (two-ring constellation)
 
-`layoutConstellation(rings)` in `page-ui.js`. Discs in a ring share a diameter, which is what allows closed-form arc math (chord between two points on a circle) instead of a collision loop: every gap comes out equal.
+`places(rings, viewport)` in `content/constellation.js` — **pure maths, no DOM and no `chrome`**: it takes `[{count, diameter}, …]` plus the viewport and returns one `{x, y, delay}` per disc, ring by ring. `fab-rings.js` is its only caller; it reads the visible buttons, asks, and writes the answer into `--x` / `--y` / `--delay`. Discs in a ring share a diameter, which is what allows closed-form arc math (chord between two points on a circle) instead of a collision loop: every gap comes out equal.
 
 - **Inner ring**, 46 px. Radius derived from the chord constraint — **137 px** for four items over `ARC_RANGES[4] = [98°, 174°]`.
 - **Outer ring**, 38 px and dimmer. Radius = inner + `(46/2 + 38/2 + RING_GAP)` = **195 px**, floored by its own chord constraint.
@@ -100,7 +131,14 @@ Does **not** match `/manga/…`, `/book/…`, `/chapter/…`. Leaving a series p
 - **Empty rings are dropped before radii are assigned.** That is what makes "hide the action buttons" work with no special case: the outer ring simply moves up to the inner radius.
 - Below ~300 px on either axis the figure would not fit (it reaches 214 px from the logo centre, itself 48 px from the corner), so it falls back to a column — same DOM, no extra CSS.
 
-When changing icons or diameters, update `FAB_DIAMETER`, `FAB_DIAMETER_OUTER`, `FAB_GAP`, `RING_GAP` and `ARC_RANGES` together with the CSS `.fab` / `.fab--outer` sizes. `companion/tests/constellation.test.mjs` measures overlap, interleaving **and arc containment** across the three reachable compositions (simplified, expert, expert with volumes off), so a mismatch fails rather than merely looking wrong. Run it for every composition, not just the full one: the two geometry defects of 1.7.3 both lived in a composition the tests did not visit.
+When changing icons or diameters, edit `FAB_DIAMETER`, `FAB_DIAMETER_OUTER`, `FAB_GAP`, `RING_GAP` and `ARC_RANGES` in `constellation.js` **and nowhere else**: `fab-menu.js` interpolates the two diameters into `.fab` / `.fab--outer`, so the CSS and the maths can no longer disagree (they used to, and this note used to ask you to remember).
+
+Two test files cover it, and they answer different questions:
+
+- `companion/tests/constellation-math.test.mjs` — the maths alone, with no page mounted. Overlap, arc containment, the logo's clearance, interleaving, exact angles for 3 + 3 and 4 + 3, the empty-ring case, the column fallback, the animation cadence and `ringRadius`'s chord property.
+- `companion/tests/constellation.test.mjs` — that the mounted interface really uses it, measured on the shadow root, across the three reachable compositions (simplified, expert, expert with volumes off).
+
+Run the compositions, not just the full one: the two geometry defects of 1.7.3 both lived in a composition the tests did not visit. That is exactly why the maths now live in a file you can call directly — a composition no longer costs a mount to check.
 
 ## Interface modes
 
@@ -116,7 +154,7 @@ When changing icons or diameters, update `FAB_DIAMETER`, `FAB_DIAMETER_OUTER`, `
 
 The confirmation lives in the shadow root, not in `window.confirm`: a browser dialog announces itself under **Kavita's** name, which would mean asking the user to authorise a write on behalf of a site that did not author it.
 
-**`composeRings()` is the only place that decides which buttons exist.** It takes the mode, the "hide action buttons" checkbox and the server state (no Workshop when volume enrichment is off). Letting each of the three filter on its own side is exactly the mess the 1.1.0 refactor removed.
+**`composeRings()` (`content/fab-rings.js`) is the only place that decides which buttons exist.** It takes the mode, the "hide action buttons" checkbox and the server state (no Workshop when volume enrichment is off). Letting each of the three filter on its own side is exactly the mess the 1.1.0 refactor removed. It reads the state and the nodes, nothing else, so `ui-modules.test.mjs` checks every composition without mounting a page.
 
 **No migration to run.** The mode is *derived* while the user has not chosen: an already-paired install lands in expert, a fresh one in simplified (`defaultUiMode` / `effectiveUiMode` in `lib/storage.js`). Deriving rather than writing means nothing to play once, and nothing to replay if storage is reset.
 
@@ -124,7 +162,7 @@ The confirmation lives in the shadow root, not in `window.confirm`: a browser di
 
 Browsers block **HTTPS page → HTTP iframe** (mixed active content). The extension **cannot** override that.
 
-Detection (`page-ui.js`, decided before any `await` so the popup still counts as a user gesture):
+Detection (`series-actions.js`, decided before any `await` so the popup still counts as a user gesture):
 
 ```text
 location.protocol === "https:"  &&  MetaKavita base is http:
@@ -214,7 +252,7 @@ Bump **both** `manifest.json` and `manifest.firefox.json` `version` fields when 
 ## Tests
 
 ```bash
-node --test companion/tests/*.test.mjs           # behaviour — 120 tests, no npm dependency
+node --test companion/tests/*.test.mjs           # behaviour — 170 tests, no npm dependency
 node companion/scripts/selfcheck-url-match.mjs   # URL detection + base URL normalisation
 node companion/scripts/selfcheck-i18n.mjs        # one table only, and no key used without a translation
 node companion/scripts/verify-dist.mjs           # the zips match the sources, versions agree
@@ -223,6 +261,10 @@ node companion/scripts/verify-dist.mjs           # the zips match the sources, v
 `companion/tests/` uses `node:test` and is **not packed** (absent from `INCLUDE`, like `scripts/`); the `.mjs` extension also keeps it out of the CI `find … -name '*.js'`. Helpers stub the only browser surface the code touches: `helpers/fakes.mjs` for `chrome` and `fetch`, `helpers/fake-dom.mjs` for a ~200-line DOM plus a `node:vm` loader that runs the content scripts in a blank global — which is what files starting with `if (window.__mkCompanionWatch) return;` require.
 
 ⚠️ Do **not** use a real `Response` in a fetch stub: `res.url` is read-only and empty there, and `lib/image-bridge.js` tests it against `/\/login/` to name a redirect to the login page.
+
+⚠️ Content scripts run in a `node:vm` context, so their arrays and objects carry **another realm's prototypes**, and `assert.deepEqual` compares prototypes. Copy before comparing (`[...spots]`), or compare primitives.
+
+Two files cover the split of `page-ui.js`: `constellation-math.test.mjs` (the geometry, called directly) and `ui-modules.test.mjs` (the seams — button composition, placement, badge, panel, CSS ownership — each exercised on a hand-filled `ui-shell` state rather than a full mount).
 
 Server-side counterparts: `tests/test_companion_hardening.py` (scans **every shipped script**, not one file at a time), `tests/test_companion_embed_auth.py` (embed-token scope + the pre-login boundary of `/companion/series/<id>/status`), `tests/test_routes_series_cover.py` (who decides the searched name).
 

@@ -19,6 +19,13 @@ export const WATCH_SCRIPT_ID = "mk-companion-watch";
  */
 export const WATCH_FILES = [
   "content/base.js",
+  "content/constellation.js",
+  "content/ui-shell.js",
+  "content/fab-menu.js",
+  "content/fab-rings.js",
+  "content/fab-badge.js",
+  "content/ui-config.js",
+  "content/series-actions.js",
   "content/page-ui.js",
   "content/overlay-mr.js",
   "content/overlay-cover.js",

@@ -114,7 +114,10 @@ def test_the_settings_panel_is_out_of_reach_of_the_kavita_page():
 
 
 def test_the_webhook_token_is_only_written_while_the_panel_is_open():
-    src = _read("content/page-ui.js")
+    # Le panneau a son propre fichier depuis le découpage de `page-ui.js` : il
+    # porte son gabarit, ses champs et ses trois gestes, donc toutes les
+    # écritures du champ jeton tiennent dans ce seul fichier.
+    src = _read("content/ui-config.js")
 
     # Une seule écriture du champ, et elle est gardée par includeToken.
     assignments = [
@@ -311,10 +314,10 @@ def test_connection_test_names_a_missing_token_instead_of_connection_failed():
 def test_connection_test_does_not_save_an_empty_token_over_a_stored_one():
     """Tester avec le champ jeton vide ne doit pas écraser un jeton déjà enregistré."""
     handler = _between(
-        _read("content/page-ui.js"),
+        _read("content/ui-config.js"),
         "btnTest.addEventListener",
         "btnEnableSite.addEventListener",
-        "content/page-ui.js",
+        "content/ui-config.js",
     )
     assert "settings.webhookToken" in handler
     assert "toastTestFailNoToken" in handler
@@ -376,7 +379,7 @@ def test_the_embed_token_never_travels_in_an_image_url():
     # légitimement le jeton, parce que c'est une NAVIGATION vers MetaKavita et
     # non un attribut que la page Kavita peut lire. L'exception est donc nommée
     # — et assertée dans les deux sens, pour qu'elle ne survive pas à son motif.
-    legitimate = {"content/page-ui.js"}
+    legitimate = {"content/series-actions.js"}
     hits = set(_grep('searchParams.set("embed_token"'))
     assert hits <= legitimate, (
         "jeton d'embed injecté dans une URL hors embed Super Review : "
