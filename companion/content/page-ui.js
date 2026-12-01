@@ -349,10 +349,10 @@
   // centre du logo, lui-même à 48 px du coin. On bascule alors en colonne.
   const CONSTELLATION_MIN_VIEWPORT = 300;
 
-  /** Rayon minimal pour que `count` disques tiennent sur `span` degrés sans se toucher. */
-  function ringRadius(count, span, diameter) {
-    if (count <= 1) return 92;
-    const stepRad = ((span / (count - 1)) * Math.PI) / 180;
+  /** Rayon minimal pour que des disques espacés de `step` degrés ne se touchent pas. */
+  function ringRadius(step, diameter) {
+    if (!step) return 92;
+    const stepRad = (step * Math.PI) / 180;
     return Math.round((diameter + FAB_GAP) / (2 * Math.sin(stepRad / 2)));
   }
 
@@ -409,20 +409,30 @@
 
     rings.forEach((ring, ringIndex) => {
       const count = ring.items.length;
-      const [start, end] = ARC_RANGES[Math.min(count, 5)] || ARC_RANGES[5];
+      // Deux couronnes de même effectif tomberaient sur les mêmes angles. La
+      // couronne concernée emprunte alors la fenêtre d'un effectif de plus et
+      // s'y ancre au début : son PAS diffère de celui de l'autre, donc aucun
+      // rayon n'est partagé, et elle reste entièrement dans l'arc.
+      //
+      // La version précédente ajoutait un demi-pas aux bornes de la fenêtre
+      // commune. Le dernier disque sortait donc de l'arc : en mode expert avec
+      // l'enrichissement des tomes coupé (3 items dedans, 3 dehors), « Soutenir »
+      // se posait à 184°, sous l'horizontale du logo, là où la fenêtre s'arrête
+      // à 168° précisément pour que tout reste franchement au-dessus.
+      const stagger = count === previousCount && count > 1;
+      const slots = stagger ? count : count - 1;
+      const [start, end] =
+        ARC_RANGES[Math.min(count + (stagger ? 1 : 0), 5)] || ARC_RANGES[5];
       const span = end - start;
-      const own = ringRadius(count, span, ring.diameter);
+      const own = ringRadius(count > 1 ? span / slots : 0, ring.diameter);
       radius = ringIndex === 0
         ? own
         : Math.max(own, radius + previousDiameter / 2 + ring.diameter / 2 + RING_GAP);
-      // Deux couronnes de même effectif tomberaient sur les mêmes angles : on
-      // décale alors d'un demi-pas pour retrouver le quinconce.
-      const offset = count === previousCount && count > 1 ? 0.5 / (count - 1) : 0;
       previousDiameter = ring.diameter;
       previousCount = count;
 
       ring.items.forEach((el, i) => {
-        const ratio = count === 1 ? 0.5 : i / (count - 1) + offset;
+        const ratio = count === 1 ? 0.5 : i / slots;
         const rad = ((start + span * ratio) * Math.PI) / 180;
         el.style.setProperty("--x", `${Math.round(Math.cos(rad) * radius)}px`);
         el.style.setProperty("--y", `${Math.round(-Math.sin(rad) * radius)}px`);

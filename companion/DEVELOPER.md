@@ -95,11 +95,12 @@ Does **not** match `/manga/…`, `/book/…`, `/chapter/…`. Leaving a series p
 
 - **Inner ring**, 46 px. Radius derived from the chord constraint — **137 px** for four items over `ARC_RANGES[4] = [98°, 174°]`.
 - **Outer ring**, 38 px and dimmer. Radius = inner + `(46/2 + 38/2 + RING_GAP)` = **195 px**, floored by its own chord constraint.
-- **Staggered:** both rings share the angular window; inner places at `i/(n−1)`, outer at `(i+0.5)/n`. For 4 + 3 that gives `98·123·149·174` and `111·136·161`.
+- **Each ring gets its own angular window**, sized by its own item count (`ARC_RANGES[n]`), and places at `i/(n−1)`. For 4 + 3 that gives `98·123·149·174` and `104·136·168`. Imposing the inner ring's window on the outer one is what used to make its discs overlap: the angles were squeezed while the radius still came from the wide step.
+- **Same count on both sides:** the two rings would then land on the same rays. The one concerned borrows the window of one item more and anchors at its start (`ARC_RANGES[n+1]`, step `span/n`, place at `i/n`), so its spacing differs from the other ring's. For 3 + 3 — expert mode with volume enrichment off — that gives `104·136·168` inside and `98·123·149` outside. Adding half a step to the shared window instead (as it did until BF211) pushed the last disc **past** `end`: at 184°, below the logo's horizon, where the table stops at 178° precisely so the whole figure stays above it.
 - **Empty rings are dropped before radii are assigned.** That is what makes "hide the action buttons" work with no special case: the outer ring simply moves up to the inner radius.
 - Below ~300 px on either axis the figure would not fit (it reaches 214 px from the logo centre, itself 48 px from the corner), so it falls back to a column — same DOM, no extra CSS.
 
-When changing icons or diameters, update `FAB_DIAMETER`, `FAB_DIAMETER_OUTER`, `FAB_GAP`, `RING_GAP` and `ARC_RANGES` together with the CSS `.fab` / `.fab--outer` sizes. `companion/tests/constellation.test.mjs` measures overlap and interleaving, so a mismatch fails rather than merely looking wrong.
+When changing icons or diameters, update `FAB_DIAMETER`, `FAB_DIAMETER_OUTER`, `FAB_GAP`, `RING_GAP` and `ARC_RANGES` together with the CSS `.fab` / `.fab--outer` sizes. `companion/tests/constellation.test.mjs` measures overlap, interleaving **and arc containment** across the three reachable compositions (simplified, expert, expert with volumes off), so a mismatch fails rather than merely looking wrong. Run it for every composition, not just the full one: the two geometry defects of 1.7.3 both lived in a composition the tests did not visit.
 
 ## Interface modes
 
@@ -213,7 +214,7 @@ Bump **both** `manifest.json` and `manifest.firefox.json` `version` fields when 
 ## Tests
 
 ```bash
-node --test companion/tests/*.test.mjs           # behaviour — 105 tests, no npm dependency
+node --test companion/tests/*.test.mjs           # behaviour — 120 tests, no npm dependency
 node companion/scripts/selfcheck-url-match.mjs   # URL detection + base URL normalisation
 node companion/scripts/selfcheck-i18n.mjs        # one table only, and no key used without a translation
 node companion/scripts/verify-dist.mjs           # the zips match the sources, versions agree

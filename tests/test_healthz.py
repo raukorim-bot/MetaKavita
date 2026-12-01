@@ -23,15 +23,11 @@ from flask import Flask, redirect, request, session, url_for
 
 from routes.misc import misc_bp
 
-# Doit rester synchronisé avec auth_manager._LOGIN_ALLOWED_ENDPOINTS (C58).
-_LOGIN_ALLOWED_ENDPOINTS = frozenset({
-    "auth.login",
-    "auth.setup",
-    "auth.setup_test_kavita",
-    "static",
-    "misc.healthz",
-    "sync.webhook",
-})
+# La liste RÉELLE, pas une copie (C58). Une copie « à garder synchronisée » ne
+# l'est jamais : celle-ci avait déjà perdu les deux routes du Companion, et le
+# portail simulé ci-dessous laissait donc passer autre chose que la production.
+# Un test qui simule la barrière doit simuler CELLE-LÀ.
+from auth_manager import _LOGIN_ALLOWED_ENDPOINTS  # noqa: E402
 
 
 @pytest.fixture
@@ -160,3 +156,52 @@ def test_healthz_also_fine_when_authenticated():
     client = _build_app_with_login_gate(authenticated=True)
     assert client.get("/healthz").status_code == 200
     assert client.get("/protected").status_code == 200
+
+
+# --- La frontière pré-authentification, épinglée -----------------------------
+#
+# Ces deux ensembles décident de ce qui est joignable AVANT toute session. Rien
+# ne les verrouillait : on pouvait y ajouter une route et partir en production
+# sans qu'un seul test s'y oppose. Les épingler ne prouve pas qu'une route est
+# sûre — c'est la vue qui doit s'authentifier elle-même — mais plus personne ne
+# les élargit sans passer ici, où la règle est écrite.
+#
+# Vous ajoutez une entrée ? Écrivez d'abord, pour la route concernée, le test
+# « 401 sans jeton » et « 401 avec un mauvais jeton », puis complétez la liste.
+_EXPECTED_SETUP_ALLOWED = frozenset({
+    "auth.setup",
+    "auth.setup_test_kavita",
+    "companion.companion_embed_token",
+    "companion.companion_series_status",
+    "misc.healthz",
+    "static",
+    "sync.webhook",
+})
+
+_EXPECTED_LOGIN_ALLOWED = _EXPECTED_SETUP_ALLOWED | {"auth.login"}
+
+
+def test_setup_allowlist_has_not_grown_unnoticed():
+    import auth_manager
+
+    assert auth_manager._SETUP_ALLOWED_ENDPOINTS == _EXPECTED_SETUP_ALLOWED, (
+        "la frontière pré-setup a changé : ajoutez les tests 401 de la route, "
+        "puis mettez cette liste à jour"
+    )
+
+
+def test_login_allowlist_has_not_grown_unnoticed():
+    import auth_manager
+
+    assert auth_manager._LOGIN_ALLOWED_ENDPOINTS == _EXPECTED_LOGIN_ALLOWED, (
+        "la frontière pré-login a changé : ajoutez les tests 401 de la route, "
+        "puis mettez cette liste à jour"
+    )
+
+
+def test_the_login_gate_is_only_wider_by_the_login_page_itself():
+    """Le setup n'ajoute rien que le login n'ait : sinon une route serait
+    joignable avant la création du compte et plus après, ce qui n'a pas de sens."""
+    import auth_manager
+
+    assert auth_manager._SETUP_ALLOWED_ENDPOINTS <= auth_manager._LOGIN_ALLOWED_ENDPOINTS

@@ -113,28 +113,33 @@ def companion_embed_token():
 def _series_queue_state(series_id: int) -> dict:
     """En file, ou en cours ? Deux files coexistent, il faut les deux.
 
-    `should_skip_batch_item` a la sémantique INVERSE de son nom : il rend True
-    quand AUCUNE ligne active n'existe pour la série. Et `queued_series_ids` ne
-    voit pas la série en cours de traitement — elle a déjà quitté la file.
+    La file SQLite porte l'état de CHAQUE série (`queued` / `running`) : c'est
+    elle qui tranche, et elle seule. La version précédente déduisait « en cours »
+    de `is_batch_active()`, un drapeau de process qui dit seulement qu'un lot
+    tourne, sans dire lequel — une série en attente passait donc pour en cours
+    dès qu'une autre tournait. Il suffisait d'une file en pause pendant qu'un
+    lot précédent se vidait : les séries ajoutées restent en SQLite sans partir
+    en RAM, et toutes s'annonçaient « en cours ».
+
+    La file RAM complète le tableau pour les jobs qui n'ont pas de ligne SQLite
+    — auto-sync, webhook, bouton de ligne. Elle ne voit pas la série en cours de
+    traitement (elle a déjà quitté la file), d'où l'ordre : SQLite d'abord.
     """
-    queued = False
-    running = False
     try:
-        from services.batch_queue import should_skip_batch_item
+        from services.batch_queue import STATE_QUEUED, STATE_RUNNING, active_state
 
-        queued = not should_skip_batch_item(series_id)
+        state = active_state(series_id)
     except Exception:  # noqa: BLE001 - un état indisponible n'est pas une erreur
-        pass
+        state = None
+    else:
+        if state is not None:
+            return {"queued": state == STATE_QUEUED, "running": state == STATE_RUNNING}
     try:
-        from services.background_tasks import queued_series_ids, is_batch_active
+        from services.background_tasks import queued_series_ids
 
-        if series_id in queued_series_ids():
-            queued = True
-        elif queued and is_batch_active():
-            running = True
+        return {"queued": series_id in queued_series_ids(), "running": False}
     except Exception:  # noqa: BLE001
-        pass
-    return {"queued": queued and not running, "running": running}
+        return {"queued": False, "running": False}
 
 
 def _pending_review(series_id: int) -> bool:

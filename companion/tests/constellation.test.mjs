@@ -18,18 +18,35 @@ const OUTER_D = 38;
 
 // La géométrie se vérifie en mode EXPERT : c'est lui qui porte les deux
 // couronnes pleines. La composition par mode a ses propres tests.
-async function mount({ innerWidth = 1440, innerHeight = 900, settings = {}, uiMode = "expert" } = {}) {
+async function mount({
+  innerWidth = 1440,
+  innerHeight = 900,
+  settings = {},
+  uiMode = "expert",
+  volumesEnabled = null,
+} = {}) {
   installChrome();
-  globalThis.chrome.runtime.sendMessage = async (msg) =>
-    msg.type === "uiBootstrap"
-      ? {
-          ok: true,
-          lang: "fr",
-          uiMode,
-          strings: {},
-          settings: { metaBaseUrl: "https://m.example", webhookToken: "t", ...settings },
-        }
-      : { ok: true };
+  globalThis.chrome.runtime.sendMessage = async (msg) => {
+    if (msg.type === "uiBootstrap") {
+      return {
+        ok: true,
+        lang: "fr",
+        uiMode,
+        strings: {},
+        settings: { metaBaseUrl: "https://m.example", webhookToken: "t", ...settings },
+      };
+    }
+    // `volumesEnabled: null` = le serveur n'a rien dit, et l'Atelier reste.
+    // C'est le défaut : on ne présume pas de ce que l'instance sait faire.
+    if (msg.type === "seriesStatus" && volumesEnabled !== null) {
+      return {
+        ok: true,
+        badge: "pending",
+        status: { known: true, volumes_enabled: volumesEnabled },
+      };
+    }
+    return { ok: true };
+  };
 
   const env = loadContentScripts({
     files: WATCH_FILES,
@@ -66,18 +83,31 @@ function positions(shadow) {
 const hypot = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const angle = (p) => (Math.atan2(-p.y, p.x) * 180) / Math.PI;
 
-// ⚠️ Les deux modes, systématiquement. Ces contrôles ne tournaient qu'en
-// expert, où la contrainte d'écart entre couronnes domine et masque tout. Le
-// mode simplifié, lui, posait trois disques de 38 px avec 34,8 px entre leurs
-// centres — 3,2 px de chevauchement, visibles à l'œil et invisibles ici.
-for (const uiMode of ["simple", "expert"]) {
+// ⚠️ Toutes les compositions, systématiquement. Ces contrôles ne tournaient
+// qu'en expert à sept boutons, où la contrainte d'écart entre couronnes domine
+// et masque tout. Le mode simplifié, lui, posait trois disques de 38 px avec
+// 34,8 px entre leurs centres — 3,2 px de chevauchement, visibles à l'œil et
+// invisibles ici.
+//
+// « Tomes coupés » est le seul cas où les DEUX couronnes ont le même effectif,
+// et c'est précisément celui que le quinconce traitait mal : le demi-pas était
+// ajouté aux bornes de la fenêtre, et « Soutenir » se posait à 184°, sous
+// l'horizontale du logo.
+const COMPOSITIONS = [
+  { label: "simple", uiMode: "simple", expected: 5 },
+  { label: "expert", uiMode: "expert", expected: 7 },
+  { label: "expert, tomes coupés", uiMode: "expert", volumesEnabled: false, expected: 6 },
+];
+
+for (const { label, expected, ...cfg } of COMPOSITIONS) {
+  const uiMode = label;
   test(`aucun bouton n'en chevauche un autre (${uiMode})`, async () => {
-    const { shadow } = await mount({ uiMode });
+    const { shadow } = await mount(cfg);
     shadow.getElementById("btnLogo").dispatchEvent({ type: "click" });
     await new Promise((r) => setTimeout(r, 5));
 
     const all = positions(shadow);
-    assert.equal(all.length, uiMode === "expert" ? 7 : 5);
+    assert.equal(all.length, expected);
 
     for (let i = 0; i < all.length; i += 1) {
       for (let j = i + 1; j < all.length; j += 1) {
@@ -93,7 +123,7 @@ for (const uiMode of ["simple", "expert"]) {
 
   test(`le logo reste dégagé (${uiMode})`, async () => {
     // Le logo fait 56 px : un disque posé trop près le recouvrirait.
-    const { shadow } = await mount({ uiMode });
+    const { shadow } = await mount(cfg);
     shadow.getElementById("btnLogo").dispatchEvent({ type: "click" });
     await new Promise((r) => setTimeout(r, 5));
 
@@ -107,7 +137,7 @@ for (const uiMode of ["simple", "expert"]) {
   test(`aucun raccourci n'est aligné sur une action (${uiMode})`, async () => {
     // C'est ce qui rend la figure lisible : deux disques sur le même rayon se
     // lisent comme un seul objet mal placé.
-    const { shadow } = await mount({ uiMode });
+    const { shadow } = await mount(cfg);
     shadow.getElementById("btnLogo").dispatchEvent({ type: "click" });
     await new Promise((r) => setTimeout(r, 5));
 
@@ -123,7 +153,7 @@ for (const uiMode of ["simple", "expert"]) {
   });
 
   test(`la couronne extérieure est bien plus loin (${uiMode})`, async () => {
-    const { shadow } = await mount({ uiMode });
+    const { shadow } = await mount(cfg);
     shadow.getElementById("btnLogo").dispatchEvent({ type: "click" });
     await new Promise((r) => setTimeout(r, 5));
 
@@ -134,20 +164,35 @@ for (const uiMode of ["simple", "expert"]) {
 
     assert.ok(outerMin > innerMax, `couronne extérieure trop proche (${outerMin} ≤ ${innerMax})`);
   });
+
+  test(`toute la figure s'ouvre vers le haut et vers la gauche (${uiMode})`, async () => {
+    // Le logo est ancré en bas à droite : un bouton à x > 0 ou y > 0 sortirait
+    // de l'écran. C'est aussi le contrôle qui attrape un disque posé hors de sa
+    // fenêtre angulaire — passer sous l'horizontale se lit en `y > 0`.
+    const { shadow } = await mount(cfg);
+    shadow.getElementById("btnLogo").dispatchEvent({ type: "click" });
+    await new Promise((r) => setTimeout(r, 5));
+
+    for (const p of positions(shadow)) {
+      assert.ok(p.x <= 0, `${p.id} part vers la droite (x=${p.x})`);
+      assert.ok(p.y <= 0, `${p.id} part vers le bas (y=${p.y})`);
+    }
+  });
+
+  test(`chaque disque reste dans la fenêtre de sa couronne (${uiMode})`, async () => {
+    // `y <= 0` ne suffit pas : un disque peut rester au-dessus de l'horizontale
+    // tout en sortant de l'arc. La fenêtre la plus large de la table est
+    // [93°, 178°] — rien ne doit s'en échapper, quelle que soit la composition.
+    const { shadow } = await mount(cfg);
+    shadow.getElementById("btnLogo").dispatchEvent({ type: "click" });
+    await new Promise((r) => setTimeout(r, 5));
+
+    for (const p of positions(shadow)) {
+      const a = angle(p);
+      assert.ok(a >= 93 && a <= 178, `${p.id} sort de l'arc (${a.toFixed(1)}°)`);
+    }
+  });
 }
-
-test("toute la figure s'ouvre vers le haut et vers la gauche", async () => {
-  // Le logo est ancré en bas à droite : un bouton à x > 0 ou y > 0 sortirait
-  // de l'écran.
-  const { shadow } = await mount();
-  shadow.getElementById("btnLogo").dispatchEvent({ type: "click" });
-  await new Promise((r) => setTimeout(r, 5));
-
-  for (const p of positions(shadow)) {
-    assert.ok(p.x <= 0, `${p.id} part vers la droite (x=${p.x})`);
-    assert.ok(p.y <= 0, `${p.id} part vers le bas (y=${p.y})`);
-  }
-});
 
 test("couronne intérieure masquée : l'extérieure prend sa place", async () => {
   // Décocher « Afficher les boutons » vide la couronne intérieure. La règle

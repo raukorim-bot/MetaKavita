@@ -444,3 +444,89 @@ def test_series_status_is_not_reachable_with_an_embed_token(companion_app):
         "/companion/series/7/status", headers={"X-Companion-Embed-Token": tok}
     )
     assert res.status_code == 401
+
+
+# --- C116 : « en file » et « en cours » sont deux états distincts ------------
+#
+# La pastille les peint de la même couleur aujourd'hui, mais les deux clés sont
+# au contrat servi à l'extension, et rien ne les vérifiait. La version initiale
+# déduisait « en cours » de `is_batch_active()`, un drapeau de PROCESS : une
+# série en attente passait pour en cours dès qu'une autre tournait.
+
+
+@pytest.fixture
+def _queue_state(monkeypatch):
+    """Pilote les deux files que lit `_series_queue_state`."""
+    from services import batch_queue as bq
+    from services import background_tasks as bt
+
+    def _set(*, sqlite_state=None, ram_ids=()):
+        monkeypatch.setattr(bq, "active_state", lambda sid: sqlite_state)
+        monkeypatch.setattr(bt, "queued_series_ids", lambda **kw: set(ram_ids))
+
+    return _set
+
+
+def _status(companion_app, monkeypatch, series_id=7):
+    from routes import companion as companion_routes
+
+    monkeypatch.setattr(
+        companion_routes,
+        "load_config",
+        lambda: {"WEBHOOK_TOKEN": "w-secret", "UI_LANG": "fr"},
+    )
+    res = companion_app.test_client().get(
+        f"/companion/series/{series_id}/status",
+        headers={"X-Webhook-Token": "w-secret"},
+    )
+    assert res.status_code == 200
+    return res.get_json()
+
+
+def test_series_waiting_in_the_batch_queue_is_queued_not_running(
+    companion_app, monkeypatch, _queue_state
+):
+    """Le cas qui mentait : ligne SQLite `queued`, et un lot tourne ailleurs."""
+    from services import batch_queue as bq
+
+    _queue_state(sqlite_state=bq.STATE_QUEUED)
+    monkeypatch.setattr(
+        "services.background_tasks.is_batch_active", lambda: True, raising=False
+    )
+
+    body = _status(companion_app, monkeypatch)
+    assert body["queued"] is True
+    assert body["running"] is False
+
+
+def test_series_being_processed_is_running_not_queued(
+    companion_app, monkeypatch, _queue_state
+):
+    from services import batch_queue as bq
+
+    _queue_state(sqlite_state=bq.STATE_RUNNING)
+
+    body = _status(companion_app, monkeypatch)
+    assert body["running"] is True
+    assert body["queued"] is False
+
+
+def test_a_job_without_a_sqlite_row_still_counts_as_queued(
+    companion_app, monkeypatch, _queue_state
+):
+    """Auto-sync, webhook, bouton de ligne : pas de ligne SQLite, file RAM seule."""
+    _queue_state(sqlite_state=None, ram_ids=(7,))
+
+    body = _status(companion_app, monkeypatch)
+    assert body["queued"] is True
+    assert body["running"] is False
+
+
+def test_an_idle_series_is_neither_queued_nor_running(
+    companion_app, monkeypatch, _queue_state
+):
+    _queue_state(sqlite_state=None, ram_ids=())
+
+    body = _status(companion_app, monkeypatch)
+    assert body["queued"] is False
+    assert body["running"] is False

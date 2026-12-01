@@ -10,7 +10,7 @@ import logging
 import threading
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 import db_manager
 
@@ -311,18 +311,34 @@ def cancel_all_pending() -> int:
     return max(0, int(n))
 
 
-def should_skip_batch_item(series_id: int) -> bool:
-    """True si pas de ligne active (cancel/clear/done) — ne pas enrichir."""
+def active_state(series_id: int) -> Optional[str]:
+    """`"queued"`, `"running"`, ou `None` si la série n'a aucune ligne active.
+
+    `should_skip_batch_item` ne répond que « y a-t-il une ligne active ? ». Dire
+    *laquelle* demandait sinon de deviner depuis `is_batch_active()`, un drapeau
+    de PROCESS qui ne distingue pas les séries entre elles : une série encore en
+    attente passait pour en cours dès qu'une autre tournait.
+
+    `STATE_RUNNING` l'emporte : une série ne peut pas porter les deux états, mais
+    si une reprise mal soldée en laissait deux lignes, « en cours » est la plus
+    vraie des deux.
+    """
     ensure_tables()
     conn = db_manager._connect()
     try:
         row = conn.execute(
-            "SELECT 1 FROM batch_queue WHERE series_id = ? AND state IN (?, ?) LIMIT 1",
-            (int(series_id), STATE_QUEUED, STATE_RUNNING),
+            "SELECT state FROM batch_queue WHERE series_id = ? AND state IN (?, ?) "
+            "ORDER BY state = ? DESC LIMIT 1",
+            (int(series_id), STATE_QUEUED, STATE_RUNNING, STATE_RUNNING),
         ).fetchone()
-        return row is None
+        return row[0] if row else None
     finally:
         conn.close()
+
+
+def should_skip_batch_item(series_id: int) -> bool:
+    """True si pas de ligne active (cancel/clear/done) — ne pas enrichir."""
+    return active_state(series_id) is None
 
 
 def mark_running(series_id: int) -> bool:

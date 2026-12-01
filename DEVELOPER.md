@@ -99,7 +99,7 @@ When a user manually selects a cover from the modal, the client instantly trigge
 * `static/js/batch.js` — `saveBatchSelection()` / `restoreBatchSelection()` store checked series IDs in `localStorage` under `mk_batch_selection:{libraryId|all}`. Filters hide rows without unchecking them.
 * `static/js/websocket.js` — `socket.on('series_status', …)` calls `uncheckSeriesForBatchResume()` for `COMPLETED`/`NEEDS_RELOCK`, which clears the checkbox and updates storage.
 * **Stop vs chunked enqueue** — Stop aborts the UI ×50 `/batch-sync` loop (`AbortController`) and the server rejects late chunks until the next batch’s first packet (`resume_enqueue=true`).
-* **Persistent batch queue (C63 / v1.6.4)** — `services/batch_queue.py` stores jobs in SQLite (`batch_queue` + `batch_queue_meta.paused`). `/batch-sync` persists then `put`s to `sync_queue` only if not paused. Boot: `running→queued`, hydrate if not paused. Pause = `detach_batch_from_ram()` (no SQLite cancel). Stop = drain RAM + `cancel_all_pending()`. UI: Add to queue, modal list (remove/clear), Pause/Resume; Socket.IO `batch_queue_updated`.
+* **Persistent batch queue (C63 / v1.6.4)** — `services/batch_queue.py` stores jobs in SQLite (`batch_queue` + `batch_queue_meta.paused`). `/batch-sync` persists then `put`s to `sync_queue` only if not paused. Boot: `running→queued`, hydrate if not paused. Pause = `detach_batch_from_ram()` (no SQLite cancel). Stop = drain RAM + `cancel_all_pending()`. UI: Add to queue, modal list (remove/clear), Pause/Resume; Socket.IO `batch_queue_updated`. `active_state(series_id)` answers `"queued"` / `"running"` / `None` for **one** series — `should_skip_batch_item` now delegates to it. Anything that needs to know *which* state a series is in must read it there: `is_batch_active()` is a process-wide flag that says only that **a** batch is running, and deriving a per-series verdict from it reports a waiting series as running (BF212).
 * **`drain_sync_queue()` only removes `is_batch=True` items (v1.6.1 hotfix)** — it used to empty `sync_queue` unconditionally on Stop, which silently dropped any webhook/auto-sync item (`is_batch=False`) that happened to be queued at that exact moment, with no retry and no error surfaced anywhere. It now walks the whole queue, `task_done()`s only the batch-tagged items it counts as drained, and re-`put()`s everything else back (offset by a matching `task_done()` so `unfinished_tasks` isn't double-counted for items that were never actually completed).
 * **A second concurrent batch is rejected, not silently corrupting (v1.6.1 hotfix)** — `_batch_total`/`_batch_done` are process-wide globals for a single progress bar; a second `/batch-sync` packet with `resume_enqueue=true` while `is_batch_active()` is still true (i.e. a batch already in flight) used to call `register_batch_enqueue(new_batch=True)`, which reset those counters mid-flight and scrambled the first batch's progress bar and `real_sends`. `routes/sync.py::batch_sync` now checks `is_batch_active()` before accepting a new batch and returns `409 {"already_running": true}`; `batch.js::launchBatch()` treats that the same as a Stop for its own enqueue loop, but also calls `hideBatchProgress()` since this tab's batch never actually started.
 
@@ -546,7 +546,7 @@ Two interface modes (`uiMode`). **Simplified** — five buttons, plain wording, 
 | `put_front` (`services/background_tasks.py`) | Priority enqueue: after the in-flight job, ahead of the rest of `sync_queue`; drops pending same `series_id` (RAM + C63 `queued` rows). |
 | `GET/POST /companion/embed-token` | Short-lived embed token bound to a `series_id` (`services/companion_embed_auth.py`). |
 | `GET /companion/embed` | Manual Review shell for iframe / new-tab Super Review (`routes/companion.py`, `templates/companion_embed.html`). CSP `frame-ancestors`: `chrome-extension:` / `moz-extension:` + optional `COMPANION_FRAME_ANCESTORS`. |
-| `GET /companion/series/<id>/status` (**1.7.3+**) | Feeds the badge and `volumes_enabled`. Auth by **webhook token, checked in the view** — same pattern as `/companion/embed-token`, and in `_LOGIN_ALLOWED_ENDPOINTS` for the same reason. An embed token deliberately does **not** open it: that would mean minting a fifteen-minute capability on the review routes for every series visited, just to show a dot. Reads `get_cached_series` / `get_series_pass_state` (both added for this) and never calls Kavita. |
+| `GET /companion/series/<id>/status` (**1.7.3+**) | Feeds the badge and `volumes_enabled`. Auth by **webhook token, checked in the view** — same pattern as `/companion/embed-token`, and in `_LOGIN_ALLOWED_ENDPOINTS` for the same reason. An embed token deliberately does **not** open it: that would mean minting a fifteen-minute capability on the review routes for every series visited, just to show a dot. Reads `get_cached_series` / `get_series_pass_state` (both added for this) and never calls Kavita. `queued` / `running` come from `batch_queue.active_state()` — the per-series state — and the RAM queue only fills in jobs with no SQLite row (auto-sync, webhook, a row's button). The badge paints both the same colour, which is exactly why the payload needs its own tests (BF212). |
 | Cover APIs | Used by the extension background for Cover pick (same allowlisted download / proxy paths as the dashboard). |
 
 #### Manual Review streaming
@@ -560,7 +560,7 @@ HTTPS Kavita + HTTP MetaKavita: browsers block the HTTP iframe. Companion opens 
 #### Auth / CSRF notes
 
 - Webhook is CSRF-exempt (token auth). So is `companion.companion_series_status` by construction: it is `GET`, and `csrf_protect_before_request` returns early on safe methods.
-- ⚠️ `_SETUP_ALLOWED_ENDPOINTS` / `_LOGIN_ALLOWED_ENDPOINTS` are locked by **nothing** — `tests/test_healthz.py` carries a convenience copy that is already out of sync. Any endpoint added there needs its own explicit test (401 without a token, 401 with a wrong one); see `tests/test_companion_embed_auth.py`.
+- ⚠️ `_SETUP_ALLOWED_ENDPOINTS` / `_LOGIN_ALLOWED_ENDPOINTS` decide what is reachable before any session. Their **exact membership is pinned** in `tests/test_healthz.py`, which also imports the real sets instead of copying them — it used to carry a copy that had already lost the two Companion routes, so the login gate it simulated was not production's. Widening either set fails that test on purpose: add the route's own explicit test first (401 without a token, 401 with a wrong one — see `tests/test_companion_embed_auth.py`), then update the pinned list.
 - Embed token can authorize Companion embed + related MR/cover paths without a session cookie (needed inside cross-origin Kavita iframes / tabs). Prefer series-scoped checks where the route has a series id.
 - Socket.IO Companion auth follows the same embed-token pattern for cover streams.
 
@@ -573,7 +573,7 @@ HTTPS Kavita + HTTP MetaKavita: browsers block the HTTP iframe. Companion opens 
 - `tests/test_manual_review_streaming.py` — streaming park / finalize
 - `tests/test_companion_hardening.py` — scans **every shipped script** (set derived from `pack.mjs`'s `INCLUDE`), not one file at a time
 - `tests/test_routes_series_cover.py` — who decides the searched series name
-- `node --test companion/tests/*.test.mjs` — 105 behaviour tests for the extension, run by the `companion` CI job
+- `node --test companion/tests/*.test.mjs` — 120 behaviour tests for the extension, run by the `companion` CI job
 
 #### Packing the extension
 
@@ -1508,7 +1508,7 @@ Deux modes d'interface (`uiMode`). **Simplifié** — cinq boutons, libellés en
 | `put_front` (`services/background_tasks.py`) | Enfile en priorité : après le job en cours, devant le reste de `sync_queue` ; retire les pending même `series_id` (RAM + lignes C63 `queued`). |
 | `GET/POST /companion/embed-token` | Jeton embed court, lié à un `series_id` (`services/companion_embed_auth.py`). |
 | `GET /companion/embed` | Shell Manual Review pour iframe / nouvel onglet (`routes/companion.py`, `templates/companion_embed.html`). CSP `frame-ancestors` : `chrome-extension:` / `moz-extension:` + `COMPANION_FRAME_ANCESTORS` optionnel. |
-| `GET /companion/series/<id>/status` (**1.7.3+**) | Alimente la pastille et `volumes_enabled`. Auth par **jeton webhook, vérifié dans la vue** — même schéma que `/companion/embed-token`, et dans `_LOGIN_ALLOWED_ENDPOINTS` pour la même raison. Un jeton d'embed ne l'ouvre délibérément **pas** : il faudrait en émettre un par série visitée, soit une capacité de quinze minutes sur les routes de review, pour une pastille. Lit `get_cached_series` / `get_series_pass_state` (tous deux ajoutés pour l'occasion) et ne joint jamais Kavita. |
+| `GET /companion/series/<id>/status` (**1.7.3+**) | Alimente la pastille et `volumes_enabled`. Auth par **jeton webhook, vérifié dans la vue** — même schéma que `/companion/embed-token`, et dans `_LOGIN_ALLOWED_ENDPOINTS` pour la même raison. Un jeton d'embed ne l'ouvre délibérément **pas** : il faudrait en émettre un par série visitée, soit une capacité de quinze minutes sur les routes de review, pour une pastille. Lit `get_cached_series` / `get_series_pass_state` (tous deux ajoutés pour l'occasion) et ne joint jamais Kavita. `queued` / `running` viennent de `batch_queue.active_state()`, qui rend `"queued"` / `"running"` / `None` pour **une** série (`should_skip_batch_item` lui délègue désormais) ; la file RAM ne complète que les travaux sans ligne SQLite — auto-sync, webhook, bouton d'une ligne. Ne jamais dériver ce verdict de `is_batch_active()` : ce drapeau de process dit seulement qu'**un** lot tourne, jamais lequel, et une série en attente passait pour en cours (BF212). La pastille peint les deux états de la même couleur, raison de plus pour que la réponse ait ses propres tests. |
 | APIs covers | Utilisées par le background de l’extension pour Cover pick (mêmes chemins allowlist / proxy que le dashboard). |
 
 #### Streaming Manual Review
@@ -1522,7 +1522,7 @@ HTTPS Kavita + HTTP MetaKavita : le navigateur bloque l’iframe HTTP. Companion
 #### Auth / CSRF
 
 - Webhook exempt CSRF (auth par jeton). `companion.companion_series_status` l'est par construction : c'est un `GET`, et `csrf_protect_before_request` rend la main d'emblée sur les méthodes sûres.
-- ⚠️ `_SETUP_ALLOWED_ENDPOINTS` / `_LOGIN_ALLOWED_ENDPOINTS` ne sont verrouillés par **rien** — `tests/test_healthz.py` en porte une copie de commodité, déjà désynchronisée. Tout endpoint qu'on y ajoute exige son test explicite (401 sans jeton, 401 avec un mauvais) ; voir `tests/test_companion_embed_auth.py`.
+- ⚠️ `_SETUP_ALLOWED_ENDPOINTS` / `_LOGIN_ALLOWED_ENDPOINTS` décident de ce qui est joignable avant toute session. Leur **composition exacte est épinglée** dans `tests/test_healthz.py`, qui importe désormais les ensembles réels au lieu de les recopier — il en portait une copie ayant déjà perdu les deux routes du Companion, si bien que le portail qu'il simulait n'était pas celui de la production. Élargir l'un des deux fait tomber ce test à dessein : écrivez d'abord le test explicite de la route (401 sans jeton, 401 avec un mauvais — voir `tests/test_companion_embed_auth.py`), puis complétez la liste épinglée.
 - Le jeton embed peut autoriser l’embed Companion + chemins MR/cover associés sans cookie de session (nécessaire dans les iframes / onglets Kavita cross-origin). Préférer les checks scopés série quand la route a un `series_id`.
 - L’auth Socket.IO Companion suit le même modèle de jeton embed pour les streams de covers.
 
@@ -1534,7 +1534,7 @@ HTTPS Kavita + HTTP MetaKavita : le navigateur bloque l’iframe HTTP. Companion
 - `tests/test_sync_queue_priority.py` — `put_front` / remplacement pending
 - `tests/test_companion_hardening.py` — scanne **tous les scripts livrés** (périmètre dérivé de l'`INCLUDE` de `pack.mjs`), et non un fichier à la fois
 - `tests/test_routes_series_cover.py` — qui décide du nom de série cherché
-- `node --test companion/tests/*.test.mjs` — 105 tests de comportement de l'extension, joués par le job CI `companion`
+- `node --test companion/tests/*.test.mjs` — 120 tests de comportement de l'extension, joués par le job CI `companion`
 - `tests/test_manual_review_streaming.py` — park streaming / finalize
 
 #### Pack de l’extension

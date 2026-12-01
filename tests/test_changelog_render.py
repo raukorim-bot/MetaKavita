@@ -275,6 +275,11 @@ def test_la_derniere_version_ne_raconte_plus_son_propre_developpement():
         # BF204 répare l'Atelier (C101–C114), qui sort avec cette version : ses
         # brouillons coincés et ses pastilles figées n'ont jamais atteint personne.
         "BF204",
+        # BF211 et BF212 réparent la constellation et la pastille d'état du
+        # Companion, toutes deux introduites par C116 dans cette même version :
+        # le bouton mal posé et le « en cours » menteur n'ont existé que sur dev.
+        "BF211",
+        "BF212",
     ):
         assert retire not in bloc
 
