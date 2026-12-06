@@ -283,7 +283,22 @@
             auto_sync_hub_connecting: {{ t.auto_sync_hub_connecting|tojson }},
             auto_sync_hub_connected: {{ t.auto_sync_hub_connected|tojson }},
             auto_sync_hub_reconnecting: {{ t.auto_sync_hub_reconnecting|tojson }},
-            auto_sync_hub_error: {{ t.auto_sync_hub_error|tojson }}
+            auto_sync_hub_error: {{ t.auto_sync_hub_error|tojson }},
+
+            /* Clés lues par les scripts de cette page et qui manquaient ici :
+               elles ne rendaient que leur repli en dur. Aucune n'était visible
+               aujourd'hui — un attribut `data-*` ou un `msg` du serveur passe
+               devant, et le bandeau de soutien n'a pas de variante atelier sur
+               le tableau de bord — mais ce silence tient à l'ordre des replis,
+               pas à une règle : la page injecte tout ce que ses scripts savent
+               lire (BF213). */
+            waiting: {{ t.waiting|tojson }},
+            field_mapping_error: {{ t.field_mapping_error|tojson }},
+            core_scrapers_updated_ok: {{ t.core_scrapers_updated_ok|tojson }},
+            core_scrapers_updated_fail: {{ t.core_scrapers_updated_fail|tojson }},
+            nag_kicker_workshop: {{ t.nag_kicker_workshop|tojson }},
+            nag_title_workshop: {{ t.nag_title_workshop|tojson }},
+            nag_body_workshop: {{ t.nag_body_workshop|tojson }}
         };
 
         window.PROVIDER_LABELS = {{ provider_labels|default({})|tojson }};
