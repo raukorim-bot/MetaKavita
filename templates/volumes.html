@@ -169,18 +169,22 @@
             </article>
 
             <div class="workshop-action-bar" id="workshopBar">
-                <span class="workshop-bar-stats" id="workshopBarStats"></span>
+                {#- Une case maîtresse plutôt que « Tout cocher » + « Tout
+                    décocher », et un seul envoi : les tomes sont cochés par
+                    défaut, « Envoyer tous les tomes » refaisait donc ce que fait
+                    « Envoyer la sélection ». -#}
+                <label class="workshop-bar-master">
+                    <input type="checkbox" id="workshopSelectMaster" checked
+                           aria-label="{{ t.workshop_select_master }}" title="{{ t.workshop_select_master }}">
+                    <span class="workshop-bar-stats" id="workshopBarStats"></span>
+                </label>
                 <span class="workshop-bar-grow"></span>
                 <button type="button" class="workshop-force-note" id="workshopForce"
                         title="{{ t.workshop_force }}" aria-label="{{ t.workshop_force }}">
                     <svg aria-hidden="true"><use href="#mk-ico-info"></use></svg>
                 </button>
-                <button type="button" class="btn-secondary" id="workshopSelectAll">{{ t.workshop_select_all }}</button>
-                <button type="button" class="btn-secondary" id="workshopSelectNone">{{ t.workshop_select_none }}</button>
                 <button type="button" class="btn-primary" id="workshopSendSelection"
                         title="{{ t.workshop_force }}">{{ t.workshop_send_selection }}</button>
-                <button type="button" class="btn-secondary" id="workshopSendAll"
-                        title="{{ t.workshop_force }}">{{ t.workshop_send_all }}</button>
             </div>
 
             <div class="workshop-volume-list" id="workshopVolumeList"></div>

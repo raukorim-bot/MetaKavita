@@ -66,4 +66,12 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
 
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
 
-CMD ["gunicorn", "--worker-class", "eventlet", "-w", "1", "--bind", "0.0.0.0:5010", "app:app"]
+# `--timeout 120` : l'arbitre gunicorn tue le worker dont le battement de cœur
+# se tait plus de `--timeout` secondes (30 par défaut), et sous eventlet ce
+# battement partage l'unique boucle avec tout le reste. Le défaut tombait pile
+# sur l'attente d'un verrou SQLite (`busy_timeout=30000`, du C qui ne rend pas la
+# main) : une attente qui aurait dû se solder par « database is locked » tuait le
+# processus entier, et le conteneur semblait redémarrer. Le délai reste borné —
+# un worker réellement bloqué est toujours relancé, deux minutes plus tard.
+# Les appels libcurl, eux, ne bloquent plus la boucle (services/eventlet_curl.py).
+CMD ["gunicorn", "--worker-class", "eventlet", "-w", "1", "--timeout", "120", "--bind", "0.0.0.0:5010", "app:app"]

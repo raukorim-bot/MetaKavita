@@ -67,6 +67,24 @@
     color: #c2410c;
 }
 
+/* Case maîtresse : remplace « Tout cocher » / « Tout décocher ». Le compteur
+   est dans le même <label>, donc cliquer « 3 sélectionné(s) » bascule aussi. */
+.workshop-bar-master {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    user-select: none;
+}
+
+.workshop-bar-master input {
+    width: 15px;
+    height: 15px;
+    margin: 0;
+    accent-color: #f97316;
+    cursor: pointer;
+}
+
 .workshop-action-bar .btn-primary,
 .workshop-action-bar .btn-secondary {
     padding: 3px 9px;

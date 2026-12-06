@@ -527,7 +527,8 @@
         if (isSeries && CASCADE_COMPATIBLE_FIELDS.indexOf(f.key) >= 0) {
             var tip = T().workshop_cascade_field_tip || 'Dupliquer sur tous les tomes';
             var btnText = T().workshop_cascade_btn || 'Vers tomes';
-            cascadeBtn = '<button type="button" class="workshop-cascade-btn" data-cascade-key="' + esc(f.key) + '" title="' + esc(tip) + '">' +
+            var tipFor = tip + ' — ' + (f.label || fieldLabel(f.key));
+            cascadeBtn = '<button type="button" class="workshop-cascade-btn" data-cascade-key="' + esc(f.key) + '" title="' + esc(tipFor) + '" aria-label="' + esc(tipFor) + '">' +
                 '<svg class="workshop-cascade-ico" aria-hidden="true"><use href="#mk-ico-cascade"></use></svg>' +
                 '<span>' + esc(btnText) + '</span></button>';
         }
@@ -621,6 +622,13 @@
         var stats = document.getElementById('workshopBarStats');
         if (!stats) return;
         var selected = selectedCards().length;
+        var master = document.getElementById('workshopSelectMaster');
+        if (master) {
+            var total = document.querySelectorAll('.workshop-vol-check').length;
+            master.checked = total > 0 && selected === total;
+            master.indeterminate = selected > 0 && selected < total;
+            master.disabled = total === 0;
+        }
         var dirtyVol = document.querySelectorAll('.workshop-volume-card[data-dirty="1"]').length;
         var bits = [fmt(T().workshop_selected_count || '{0}', selected)];
         if (dirtyVol) bits.push(fmt(T().workshop_dirty_n || '{0}', dirtyVol));
@@ -635,11 +643,13 @@
 
     function refreshGlobalDirty() {
         dirty = syncDirtyState();
+        syncUnitChips();
     }
 
     function setDirty() {
         dirty = true;
         refreshSeriesDirty();
+        syncUnitChips();
         updateBarStats();
     }
 
@@ -830,6 +840,28 @@
         return T()[UNIT_STATUS_KEYS[st] || 'workshop_unit_pending'] || '';
     }
 
+    // La pastille d'un tome se DÉRIVE de deux faits : son état côté Kavita
+    // (`data-unit-status`, posé au rendu et avancé par un envoi réussi) et le
+    // brouillon en cours (`data-dirty`). Peinte une fois au rendu puis jamais
+    // revue, elle disait « Envoyé » sur une carte qu'on venait de modifier et
+    // « Brouillon » sur une carte qu'on venait d'envoyer.
+    function unitChipState(card) {
+        if (card.getAttribute('data-dirty') === '1') return 'STAGED';
+        return card.getAttribute('data-unit-status') || 'PENDING';
+    }
+
+    function paintUnitChip(card) {
+        var chip = card.querySelector('.workshop-status-chip');
+        if (!chip) return;
+        var st = unitChipState(card);
+        chip.className = 'workshop-status-chip workshop-status-chip--' + st.toLowerCase();
+        chip.textContent = unitStatusLabel(st);
+    }
+
+    function syncUnitChips() {
+        document.querySelectorAll('.workshop-volume-card').forEach(paintUnitChip);
+    }
+
     function volumeCardHtml(u) {
         var ins = u.inscribed || {};
         var ov = u.override || {};
@@ -859,6 +891,7 @@
         return '<article class="workshop-volume-card" data-chapter-id="' + u.chapter_id + '"' +
             dirtyAttr +
             coverAttr +
+            ' data-unit-status="' + esc(unitStatus(u)) + '"' +
             ' data-volume-id="' + esc(u.volume_id || '') + '"' +
             ' data-volume-number="' + esc(u.volume_number == null ? '' : u.volume_number) + '"' +
             ' data-chapter-number="' + esc(u.chapter_number == null ? '' : u.chapter_number) + '"' +
@@ -1041,6 +1074,32 @@
         updateBarStats();
     }
 
+    // Envoi d'un lot de tomes vers Kavita. « Envoyer la sélection » et l'ancien
+    // « Envoyer tous les tomes » en portaient chacun une copie ligne pour ligne.
+    function sendVolumeItems(items) {
+        if (!items.length) { toast(T().vol_nothing_selected || ''); return; }
+        setSending(true);
+        api('/api/series/' + seriesId + '/workshop/send-selection', {
+            method: 'POST',
+            body: { items: items, force: true }
+        }).then(function (data) {
+            setSending(false);
+            toastSend(data);
+            markDoneClean(data.results);
+            if (data.success || data.partial) {
+                try {
+                    var okCount = Array.isArray(data.results)
+                        ? data.results.filter(function (r) { return r && (r.status === 'DONE' || (r.success && !r.noop)); }).length
+                        : items.length;
+                    if (okCount > 0 && window.SupporterNag && typeof window.SupporterNag.onWorkshopComplete === 'function') {
+                        window.SupporterNag.onWorkshopComplete({ series_count: 0, volumes_count: okCount });
+                    }
+                } catch (e) {}
+                reload();
+            }
+        }).catch(function () { setSending(false); toast(T().err_network); });
+    }
+
     function markDoneClean(results) {
         // `settled` est le verdict du serveur : Kavita détient tout ce que la
         // carte promettait. Il couvre l'envoi qui n'avait rien à écrire, que le
@@ -1049,6 +1108,9 @@
             if (!r || !r.settled || r.chapter_id == null) return;
             var card = document.querySelector('.workshop-volume-card[data-chapter-id="' + r.chapter_id + '"]');
             if (card) {
+                // Un envoi sans objet (noop) n'a rien changé côté Kavita :
+                // l'état de la carte reste celui qu'elle avait.
+                if (r.status === 'DONE') card.setAttribute('data-unit-status', 'DONE');
                 card.removeAttribute('data-dirty');
                 card.removeAttribute('data-cover-url');
                 card.removeAttribute('data-cover-display');
@@ -1866,66 +1928,15 @@
         });
         document.getElementById('workshopSendSelection').addEventListener('click', function () {
             if (!seriesId) return;
-            var items = selectedCards().map(itemFromCard);
-            if (!items.length) { toast(T().vol_nothing_selected || ''); return; }
-            setSending(true);
-            api('/api/series/' + seriesId + '/workshop/send-selection', {
-                method: 'POST',
-                body: { items: items, force: true }
-            }).then(function (data) {
-                setSending(false);
-                toastSend(data);
-                markDoneClean(data.results);
-                if (data.success || data.partial) {
-                    try {
-                        var okCount = Array.isArray(data.results)
-                            ? data.results.filter(function (r) { return r && (r.status === 'DONE' || (r.success && !r.noop)); }).length
-                            : items.length;
-                        if (okCount > 0 && window.SupporterNag && typeof window.SupporterNag.onWorkshopComplete === 'function') {
-                            window.SupporterNag.onWorkshopComplete({ series_count: 0, volumes_count: okCount });
-                        }
-                    } catch (e) {}
-                    reload();
-                }
-            }).catch(function () { setSending(false); toast(T().err_network); });
+            sendVolumeItems(selectedCards().map(itemFromCard));
         });
-        document.getElementById('workshopSendAll').addEventListener('click', function () {
-            if (!seriesId) return;
-            var items = Array.prototype.slice.call(document.querySelectorAll('.workshop-volume-card')).map(itemFromCard);
-            if (!items.length) {
-                toast(T().vol_nothing_selected || '');
-                return;
-            }
-            if (!window.confirm(T().workshop_send_all_confirm || '')) return;
-            setSending(true);
-            api('/api/series/' + seriesId + '/workshop/send-selection', {
-                method: 'POST',
-                body: { items: items, force: true }
-            }).then(function (data) {
-                setSending(false);
-                toastSend(data);
-                markDoneClean(data.results);
-                if (data.success || data.partial) {
-                    try {
-                        var okCountAll = Array.isArray(data.results)
-                            ? data.results.filter(function (r) { return r && (r.status === 'DONE' || (r.success && !r.noop)); }).length
-                            : items.length;
-                        if (okCountAll > 0 && window.SupporterNag && typeof window.SupporterNag.onWorkshopComplete === 'function') {
-                            window.SupporterNag.onWorkshopComplete({ series_count: 0, volumes_count: okCountAll });
-                        }
-                    } catch (e) {}
-                    reload();
-                }
-            }).catch(function () { setSending(false); toast(T().err_network); });
-        });
-        document.getElementById('workshopSelectAll').addEventListener('click', function () {
-            document.querySelectorAll('.workshop-vol-check').forEach(function (c) { c.checked = true; });
-            updateBarStats();
-        });
-        document.getElementById('workshopSelectNone').addEventListener('click', function () {
-            document.querySelectorAll('.workshop-vol-check').forEach(function (c) { c.checked = false; });
-            updateBarStats();
-        });
+        var master = document.getElementById('workshopSelectMaster');
+        if (master) {
+            master.addEventListener('change', function () {
+                document.querySelectorAll('.workshop-vol-check').forEach(function (c) { c.checked = master.checked; });
+                updateBarStats();
+            });
+        }
         document.getElementById('workshopResetSeries').addEventListener('click', function () {
             if (!seriesId) return;
             if (!window.confirm(T().workshop_reset_confirm || '')) return;

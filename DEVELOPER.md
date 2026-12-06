@@ -466,6 +466,14 @@ When fixing a bug, extend one of these scripts (or add a new one) to reproduce i
 #### F. Documentation Is Part of the Change
 Every user-facing fix or feature must be reflected in **both** `CHANGELOG.md` (bilingual EN/FR, semantically versioned — the topmost `## [X.Y.Z]` header is parsed automatically by `services/changelog_service.py::get_app_version()` to drive the version number shown in the UI) and `ROADMAP.md` (bilingual short-form `BFxx`/`Cxx` entries). Keep the two in sync: every `BF`/`C` number referenced in `ROADMAP.md`'s "Latest Releases" section should correspond to a detailed entry in `CHANGELOG.md`, and the version range shown at the top of that section should always match the newest `CHANGELOG.md` entry.
 
+#### G. One Process, One Event Loop — C Code Freezes Everything (BF214)
+`gunicorn --worker-class eventlet -w 1`: every page, Socket.IO event, background pass and the worker's own heartbeat share **one** loop. `eventlet.monkey_patch()` makes pure-Python I/O cooperative; it cannot reach C. Two C paths block the loop for their whole duration:
+
+* **libcurl (`curl_cffi`)**, used by most HTML scrapers. A plain `Session()` runs `perform()` in the calling greenthread. `services/eventlet_curl.install()`, called in `app.py` right after the monkey-patch, makes `thread="eventlet"` the default of `curl_cffi.requests.Session` — `perform()` then goes through `eventlet.tpool`, a real OS thread. It covers `requests.get()` and friends too (they build a `Session`), and community scrapers without touching them. An explicit `thread=` is respected. **Do not remove it, and do not "simplify" a scraper back to a module it bypasses.** Known limit: `stream=True` ignores `thread` (see `kavita_api._cover_http_session`) — no `curl_cffi` call in the repository streams.
+* **SQLite lock waits** (`busy_timeout=30000`): the wait sleeps in C.
+
+Why it matters beyond latency: gunicorn's arbiter kills a worker whose heartbeat is silent for more than `--timeout` seconds — `WORKER TIMEOUT`, then the misleading `was sent SIGKILL! Perhaps out of memory?`, then `Booting worker`. From outside, the **container looks like it restarts**: scrapers re-seed, the running pass is lost, the UI reconnects. Before BF214 the default `--timeout` (30 s) equalled both the Babelio sitemap download (~5 MB, 30 s timeout) and the SQLite lock wait. The Dockerfile now passes `--timeout 120`; `tests/test_eventlet_curl.py` pins it at twice the SQLite wait, derived from both sources, and measures under a real monkey-patch that the loop keeps beating during a slow request. `debug/stress/s7_eventlet_blocking.py` uses instant fake providers: it measures MetaKavita's own cost and **cannot** see this class of freeze.
+
 ### 12. Modular Architecture (Post-Refactor Module Map)
 Starting with the architecture refactor, `app.py` is a thin ~130-line assembly point only: Flask/SocketIO instantiation, middlewares (`ProxyFix`, `ScriptNameStripper`), logging bootstrap, the global `require_login` gate, Blueprint registration, and starting the background workers. All business logic lives in dedicated modules:
 
@@ -1028,6 +1036,11 @@ Eight fixes from a full read-only audit of the Workshop. The common thread: **a 
 
 ---
 
+#### Volume chip and action bar (C117, BF215)
+* **The volume chip is derived, never painted once.** Two facts decide it: `data-unit-status` (the Kavita-side state, written at render from `units[].state.status` and advanced to `DONE` by `markDoneClean` when a send wrote) and `data-dirty` (a draft in progress → `STAGED`). `syncUnitChips()` repaints every chip and is called from `setDirty()` and `refreshGlobalDirty()` — the two places every dirty change already goes through. Painted once at render, the chip read *Sent* on a card just edited and *Draft* on a card just sent (BF215, shipped in 1.7.2). A noop send leaves `data-unit-status` alone: Kavita did not change.
+* **One send path for volumes.** `sendVolumeItems(items)` is the only caller of `/workshop/send-selection`; *Send every volume* was a line-for-line copy of *Send the selection* and was removed with its button (volumes are ticked by default). The master checkbox `#workshopSelectMaster` is kept in step (checked / indeterminate / disabled) by `updateBarStats()`.
+* **Per-field *To volumes* buttons** are hidden by opacity (not `display`) on `(hover: hover) and (pointer: fine)` screens until the field is hovered or holds focus — layout never jumps, keyboard focus reveals them, touch keeps them visible. Each carries its field's name in `aria-label`.
+
 ### 18. Auto-Sync on Kavita Scan & Wave Reporting (v1.7.2, C96–C99)
 
 Auto-sync supports triggering enrichment passes automatically when a Kavita library scan completes, complete with safety nets and comprehensive wave reporting.
@@ -1439,6 +1452,14 @@ Lors de la correction d'un bug, étendez l'un de ces scripts (ou créez-en un no
 
 #### F. La Documentation Fait Partie du Correctif
 Chaque correctif ou fonctionnalité visible par l'utilisateur doit être répercuté à la fois dans `CHANGELOG.md` (bilingue EN/FR, versionné sémantiquement — le premier en-tête `## [X.Y.Z]` est analysé automatiquement par `services/changelog_service.py::get_app_version()` pour piloter le numéro de version affiché dans l'UI) et dans `ROADMAP.md` (entrées courtes bilingues `BFxx`/`Cxx`). Gardez les deux synchronisés : chaque numéro `BF`/`C` référencé dans la section "Dernières Nouveautés" de `ROADMAP.md` doit correspondre à une entrée détaillée dans `CHANGELOG.md`, et la plage de versions affichée en haut de cette section doit toujours correspondre à la plus récente entrée de `CHANGELOG.md`.
+
+#### G. Un processus, une boucle — le code C gèle tout (BF214)
+`gunicorn --worker-class eventlet -w 1` : chaque page, chaque événement Socket.IO, chaque passe de fond et le battement de cœur du worker lui-même partagent **une** boucle. `eventlet.monkey_patch()` rend coopératives les E/S en Python pur ; il n'atteint pas le C. Deux chemins C bloquent la boucle toute leur durée :
+
+* **libcurl (`curl_cffi`)**, utilisé par la plupart des scrapers HTML. Une `Session()` ordinaire exécute `perform()` dans le greenthread appelant. `services/eventlet_curl.install()`, appelé dans `app.py` juste après le monkey-patch, fait de `thread="eventlet"` le défaut de `curl_cffi.requests.Session` — `perform()` passe alors par `eventlet.tpool`, un vrai thread système. Cela couvre aussi `requests.get()` et ses sœurs (elles construisent une `Session`), et les scrapers communautaires sans les toucher. Un `thread=` explicite est respecté. **Ne pas le retirer, et ne pas « simplifier » un scraper vers un module qui le contourne.** Limite connue : `stream=True` ignore `thread` (voir `kavita_api._cover_http_session`) — aucun appel `curl_cffi` du dépôt n'est en flux.
+* **L'attente d'un verrou SQLite** (`busy_timeout=30000`) : elle dort en C.
+
+Pourquoi c'est plus qu'une question de latence : l'arbitre gunicorn tue le worker dont le battement se tait plus de `--timeout` secondes — `WORKER TIMEOUT`, puis le trompeur `was sent SIGKILL! Perhaps out of memory?`, puis `Booting worker`. Vu de l'extérieur, **le conteneur semble redémarrer** : les scrapers se ré-amorcent, la passe en cours est perdue, l'interface se reconnecte. Avant BF214, le `--timeout` par défaut (30 s) égalait à la fois le téléchargement du sitemap Babelio (~5 Mo, délai 30 s) et l'attente d'un verrou SQLite. Le Dockerfile passe désormais `--timeout 120` ; `tests/test_eventlet_curl.py` l'épingle à deux fois l'attente SQLite, dérivée des deux sources, et mesure sous un vrai monkey-patch que la boucle continue de battre pendant une requête lente. `debug/stress/s7_eventlet_blocking.py` emploie des fournisseurs factices instantanés : il mesure le coût propre de MetaKavita et **ne peut pas** voir ce genre de gel.
 
 ### 12. Architecture Modulaire (Plan des Modules Post-Refactor)
 Depuis le refactor d'architecture, `app.py` n'est plus qu'un point d'assemblage d'environ 130 lignes : instanciation Flask/SocketIO, middlewares (`ProxyFix`, `ScriptNameStripper`), initialisation du logging, verrou global `require_login`, enregistrement des Blueprints, et démarrage des workers de fond. Toute la logique métier vit désormais dans des modules dédiés :
@@ -2002,6 +2023,11 @@ Huit correctifs issus d'un audit complet en lecture seule de l'Atelier. Le fil r
 - *Tests* : `tests/test_workshop_audit_bf204.py`.
 
 ---
+
+#### Puce de tome et barre d'actions (C117, BF215)
+* **La puce de tome se dérive, elle n'est jamais peinte une fois pour toutes.** Deux faits la décident : `data-unit-status` (l'état côté Kavita, écrit au rendu depuis `units[].state.status` et avancé à `DONE` par `markDoneClean` quand un envoi a écrit) et `data-dirty` (un brouillon en cours → `STAGED`). `syncUnitChips()` repeint toutes les puces et est appelée depuis `setDirty()` et `refreshGlobalDirty()` — les deux points par lesquels passe déjà tout changement d'état modifié. Peinte une fois au rendu, la puce affichait *Envoyé* sur une carte qu'on venait de modifier et *Brouillon* sur une carte qu'on venait d'envoyer (BF215, publié en 1.7.2). Un envoi sans objet laisse `data-unit-status` tel quel : Kavita n'a pas changé.
+* **Un seul chemin d'envoi des tomes.** `sendVolumeItems(items)` est le seul appelant de `/workshop/send-selection` ; *Envoyer tous les tomes* était une copie ligne pour ligne d'*Envoyer la sélection* et a disparu avec son bouton (les tomes sont cochés par défaut). La case maîtresse `#workshopSelectMaster` est tenue à jour (cochée / indéterminée / désactivée) par `updateBarStats()`.
+* **Les boutons *Vers tomes* par champ** sont masqués par opacité (pas par `display`) sur les écrans `(hover: hover) and (pointer: fine)` tant que le champ n'est ni survolé ni focalisé — la mise en page ne saute jamais, le focus clavier les révèle, le tactile les garde visibles. Chacun porte le nom de son champ dans `aria-label`.
 
 ### 18. L'Auto-sync sur scan Kavita et les rapports de vague (v1.7.2, C96–C99)
 

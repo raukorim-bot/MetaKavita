@@ -19,6 +19,13 @@ et NON le rÃ©sultat d'une fabrique appelÃ©e conditionnellement.
 import eventlet
 eventlet.monkey_patch()
 
+# libcurl (`curl_cffi`, utilisé par les scrapers) échappe au monkey-patch : sans
+# ceci, une requête lente gèle tout le worker et gunicorn finit par le tuer — le
+# conteneur semble redémarrer. Voir services/eventlet_curl.py.
+from services.eventlet_curl import install as _install_eventlet_curl  # noqa: E402
+
+_install_eventlet_curl()
+
 import os
 import logging
 import secrets
