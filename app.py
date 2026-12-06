@@ -19,6 +19,13 @@ et NON le rÃ©sultat d'une fabrique appelÃ©e conditionnellement.
 import eventlet
 eventlet.monkey_patch()
 
+# libcurl (`curl_cffi`, utilisé par les scrapers) échappe au monkey-patch : sans
+# ceci, une requête lente gèle tout le worker et gunicorn finit par le tuer — le
+# conteneur semble redémarrer. Voir services/eventlet_curl.py.
+from services.eventlet_curl import install as _install_eventlet_curl  # noqa: E402
+
+_install_eventlet_curl()
+
 import os
 import logging
 import secrets
@@ -299,6 +306,7 @@ import sockets.handlers  # noqa: F401
 
 # --- VERSION & CONTEXTE GLOBAL DES TEMPLATES ---
 APP_VERSION = get_current_version()
+from services.build_info import build_commit_short  # noqa: E402
 
 @app.context_processor
 def inject_globals():
@@ -306,6 +314,7 @@ def inject_globals():
     from scrapers import ScraperRegistry
     return {
         'app_version': APP_VERSION,
+        'build_commit_short': build_commit_short(),
         'csrf_token': ensure_csrf_token(),
         'is_authenticated': is_authenticated(),
         'proxy_cover_hosts': ScraperRegistry.get_proxy_cover_hosts(),

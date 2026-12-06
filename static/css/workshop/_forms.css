@@ -66,6 +66,17 @@
     transform: translateY(-0.5px);
 }
 
+/* Dix pastilles « Vers tomes » répétées sur chaque libellé chargeaient la fiche
+   pour une action ponctuelle, que « Dupliquer vers les tomes » couvre déjà en
+   bloc. Sur un écran à souris elles n'apparaissent qu'au survol du champ ou
+   quand le focus y est (clavier compris) ; l'opacité garde leur place, rien ne
+   saute. Au tactile, sans survol possible, elles restent visibles. */
+@media (hover: hover) and (pointer: fine) {
+    .workshop-field:not(:hover):not(:focus-within) .workshop-cascade-btn {
+        opacity: 0;
+    }
+}
+
 .workshop-cascade-ico {
     width: 10px;
     height: 10px;

@@ -462,7 +462,7 @@ def test_dom_ids_exist_in_volumes_template():
         "workshopSeriesFields",
         "workshopVolumeList",
         "workshopSendSelection",
-        "workshopSendAll",
+        "workshopSelectMaster",
         "workshopHistory",
         "workshopForce",
         "workshopRailSearch",
@@ -1296,8 +1296,8 @@ def test_workshop_copy_names_the_sheet_and_volumes():
 
     assert translations["fr"]["workshop_send_series"] == "Envoyer la fiche"
     assert translations["en"]["workshop_send_series"] == "Send the sheet"
-    assert translations["fr"]["workshop_send_all"] == "Envoyer tous les tomes"
-    assert translations["en"]["workshop_send_all"] == "Send every volume"
+    assert translations["fr"]["workshop_send_selection"]
+    assert translations["en"]["workshop_send_selection"]
     assert translations["fr"]["workshop_review_series"] == "Manual Review"
     assert translations["en"]["workshop_review_series"] == "Manual Review"
     assert translations["fr"]["workshop_super_series"] == "Super Review"
@@ -1431,3 +1431,67 @@ def test_workshop_send_log_translations_parity():
         assert len(translations["fr"][k]) > 0
         assert len(translations["en"][k]) > 0
         assert "✅" in translations["fr"][k] or "❌" in translations["fr"][k] or "⏭️" in translations["fr"][k] or "⚠️" in translations["fr"][k]
+
+
+# ---------------------------------------------------------------------------
+# Barre d'actions des tomes et pastille d'état — vérifiés sur les sources
+# ---------------------------------------------------------------------------
+
+def _volumes_js():
+    from pathlib import Path
+
+    return (Path(__file__).resolve().parents[1] / "static" / "js" / "volumes.js").read_text(
+        encoding="utf-8"
+    )
+
+
+def _function_body(js, name):
+    start = js.index("function " + name + "(")
+    depth, i = 0, js.index("{", start)
+    while True:
+        if js[i] == "{":
+            depth += 1
+        elif js[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return js[start:i + 1]
+        i += 1
+
+
+def test_the_volume_chip_is_derived_from_the_dirty_state():
+    """Peinte une fois au rendu, la pastille disait « Envoyé » sur une carte
+    qu'on venait de modifier et « Brouillon » sur une carte qu'on venait
+    d'envoyer. Elle se dérive désormais des deux faits qui la décident."""
+    js = _volumes_js()
+
+    assert "data-unit-status" in _function_body(js, "volumeCardHtml")
+    assert "syncUnitChips()" in _function_body(js, "setDirty")
+    assert "syncUnitChips()" in _function_body(js, "refreshGlobalDirty")
+    done = _function_body(js, "markDoneClean")
+    assert "r.status === 'DONE'" in done and "data-unit-status" in done
+    assert "'STAGED'" in _function_body(js, "unitChipState")
+
+
+def test_volumes_are_sent_through_one_handler():
+    """« Envoyer la sélection » et « Envoyer tous les tomes » portaient chacun
+    une copie ligne pour ligne de l'envoi ; il n'en reste qu'une."""
+    js = _volumes_js()
+
+    assert js.count("/workshop/send-selection'") == 1
+    assert "workshopSendAll" not in js
+
+
+def test_the_master_checkbox_follows_the_volume_checks():
+    """Cochée quand tout l'est, indéterminée entre les deux, désactivée sans tome."""
+    body = _function_body(_volumes_js(), "updateBarStats")
+
+    assert "workshopSelectMaster" in body
+    assert "indeterminate" in body
+    assert "disabled" in body
+
+
+def test_each_cascade_button_names_its_field():
+    """Dix boutons au même nom ne se distinguent pas au lecteur d'écran."""
+    body = _function_body(_volumes_js(), "labeledField")
+
+    assert "aria-label" in body and "fieldLabel(f.key)" in body

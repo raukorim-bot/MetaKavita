@@ -110,6 +110,97 @@ def companion_embed_token():
     )
 
 
+def _series_queue_state(series_id: int) -> dict:
+    """En file, ou en cours ? Deux files coexistent, il faut les deux.
+
+    La file SQLite porte l'état de CHAQUE série (`queued` / `running`) : c'est
+    elle qui tranche, et elle seule. La version précédente déduisait « en cours »
+    de `is_batch_active()`, un drapeau de process qui dit seulement qu'un lot
+    tourne, sans dire lequel — une série en attente passait donc pour en cours
+    dès qu'une autre tournait. Il suffisait d'une file en pause pendant qu'un
+    lot précédent se vidait : les séries ajoutées restent en SQLite sans partir
+    en RAM, et toutes s'annonçaient « en cours ».
+
+    La file RAM complète le tableau pour les jobs qui n'ont pas de ligne SQLite
+    — auto-sync, webhook, bouton de ligne. Elle ne voit pas la série en cours de
+    traitement (elle a déjà quitté la file), d'où l'ordre : SQLite d'abord.
+    """
+    try:
+        from services.batch_queue import STATE_QUEUED, STATE_RUNNING, active_state
+
+        state = active_state(series_id)
+    except Exception:  # noqa: BLE001 - un état indisponible n'est pas une erreur
+        state = None
+    else:
+        if state is not None:
+            return {"queued": state == STATE_QUEUED, "running": state == STATE_RUNNING}
+    try:
+        from services.background_tasks import queued_series_ids
+
+        return {"queued": series_id in queued_series_ids(), "running": False}
+    except Exception:  # noqa: BLE001
+        return {"queued": False, "running": False}
+
+
+def _pending_review(series_id: int) -> bool:
+    try:
+        from db_manager import list_pending_reviews
+
+        return any(
+            str(r.get("series_id")) == str(series_id) for r in list_pending_reviews()
+        )
+    except Exception:  # noqa: BLE001
+        return False
+
+
+@companion_bp.route("/companion/series/<int:series_id>/status", methods=["GET"])
+def companion_series_status(series_id):
+    """Où en est cette série, vue de MetaKavita.
+
+    Sert la pastille du Companion. Authentification par jeton webhook, vérifiée
+    ICI — même schéma que `/companion/embed-token`, et pour la même raison : la
+    requête part du service worker, jamais de la page Kavita.
+
+    Un jeton d'embed aurait aussi pu convenir, mais il aurait fallu en ÉMETTRE
+    un sur chaque série visitée — soit une capacité de quinze minutes sur les
+    routes de review, juste pour afficher une pastille passive.
+
+    Lecture seule et sans appel à Kavita : la pastille ne doit pas coûter un
+    aller-retour réseau à chaque fiche ouverte.
+    """
+    from db_manager import get_cached_series, get_series_pass_state, get_workshop_series_override
+    from services.build_info import build_commit
+    from services.changelog_service import get_current_version
+
+    config = load_config()
+    if not _webhook_token_ok(config):
+        return jsonify(success=False, code="unauthorized", message="Unauthorized"), 401
+
+    cached = get_cached_series(series_id)
+    pass_state = get_series_pass_state(series_id)
+    try:
+        draft = get_workshop_series_override(series_id)
+    except Exception:  # noqa: BLE001
+        draft = None
+
+    payload = {
+        "success": True,
+        "series_id": series_id,
+        "known": cached is not None,
+        "status": (cached or {}).get("status") or None,
+        "cover_manual": bool((cached or {}).get("cover_manual")),
+        "inventory_excluded": bool((cached or {}).get("inventory_excluded")),
+        "pending_review": _pending_review(series_id),
+        "last_pass_at": (pass_state or {}).get("updated_at") or "",
+        "has_workshop_draft": bool(draft),
+        "volumes_enabled": bool(config.get("VOLUME_ENRICHMENT_ENABLED")),
+        "server_version": get_current_version(),
+        "server_commit": build_commit(),
+    }
+    payload.update(_series_queue_state(series_id))
+    return jsonify(payload)
+
+
 @companion_bp.route("/companion/embed", methods=["GET"])
 def companion_embed():
     """

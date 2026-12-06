@@ -59,4 +59,14 @@ cd MetaKavita
 docker compose up -d --build
 ```
 
+## If the container seems to restart on its own
+
+Check the logs first:
+
+```bash
+docker logs metakavita 2>&1 | grep -E "WORKER TIMEOUT|SIGKILL|Booting worker"
+```
+
+`WORKER TIMEOUT` followed by `was sent SIGKILL! Perhaps out of memory?` is not a memory problem: the server judged its worker hung and replaced it. Since 1.7.3, provider downloads no longer cause it. If you override the image's `command:` in Docker Compose, keep `--timeout 120` in it — without it, gunicorn falls back to 30 seconds.
+
 Next: [Configuration variables](configuration.md) · [Reverse proxy](reverse-proxy.md)

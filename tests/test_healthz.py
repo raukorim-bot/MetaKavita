@@ -23,15 +23,11 @@ from flask import Flask, redirect, request, session, url_for
 
 from routes.misc import misc_bp
 
-# Doit rester synchronisé avec auth_manager._LOGIN_ALLOWED_ENDPOINTS (C58).
-_LOGIN_ALLOWED_ENDPOINTS = frozenset({
-    "auth.login",
-    "auth.setup",
-    "auth.setup_test_kavita",
-    "static",
-    "misc.healthz",
-    "sync.webhook",
-})
+# La liste RÉELLE, pas une copie (C58). Une copie « à garder synchronisée » ne
+# l'est jamais : celle-ci avait déjà perdu les deux routes du Companion, et le
+# portail simulé ci-dessous laissait donc passer autre chose que la production.
+# Un test qui simule la barrière doit simuler CELLE-LÀ.
+from auth_manager import _LOGIN_ALLOWED_ENDPOINTS  # noqa: E402
 
 
 @pytest.fixture
@@ -56,14 +52,42 @@ def test_healthz_is_json(healthz_client):
     assert healthz_client.get("/healthz").mimetype == "application/json"
 
 
-def test_healthz_does_not_leak_more_than_status_and_version(healthz_client):
+def test_healthz_does_not_leak_more_than_status_version_and_commit(healthz_client):
     """L'endpoint est non authentifié : son payload doit rester minimal.
 
     Garde-fou délibéré contre l'ajout futur d'un détail « utile » (chemin de la
     base, URL Kavita, présence d'une clé d'API…) à une réponse que n'importe qui
     peut interroger sans session.
+
+    `commit` a été admis en 1.7.3, et seulement parce qu'il satisfait le même
+    critère que `version` : le SHA d'un dépôt public ne révèle rien qui ne soit
+    déjà lisible sur GitHub. Il est admis parce que `version` seule mentait —
+    elle vient du titre de `CHANGELOG.md`, écrit en début de cycle, si bien
+    qu'une image construite entre deux sorties annonce une version qui n'est pas
+    encore la sienne. Tout ajout ultérieur doit franchir la même barre : public
+    par nature, et nécessaire pour que la réponse soit vraie.
     """
-    assert set(healthz_client.get("/healthz").get_json()) == {"status", "version"}
+    assert set(healthz_client.get("/healthz").get_json()) == {"status", "version", "commit"}
+
+
+def test_healthz_carries_the_build_commit(healthz_client, monkeypatch):
+    """C'est le champ qui dit ce qui tourne réellement, là où `version` dit ce
+    que le changelog annonce."""
+    monkeypatch.setenv("METAKAVITA_COMMIT", "0123456789abcdef")
+
+    assert healthz_client.get("/healthz").get_json()["commit"] == "0123456789abcdef"
+
+
+def test_healthz_keeps_the_commit_key_even_without_one(healthz_client, monkeypatch):
+    """Hors conteneur la valeur est vide, mais la clé reste : un superviseur qui
+    la lit ne doit pas avoir à distinguer « pas de commit » de « version de
+    MetaKavita trop ancienne pour l'exposer »."""
+    monkeypatch.delenv("METAKAVITA_COMMIT", raising=False)
+
+    payload = healthz_client.get("/healthz").get_json()
+
+    assert "commit" in payload
+    assert payload["commit"] == ""
 
 
 # ---------------------------------------------------------------------------
@@ -132,3 +156,52 @@ def test_healthz_also_fine_when_authenticated():
     client = _build_app_with_login_gate(authenticated=True)
     assert client.get("/healthz").status_code == 200
     assert client.get("/protected").status_code == 200
+
+
+# --- La frontière pré-authentification, épinglée -----------------------------
+#
+# Ces deux ensembles décident de ce qui est joignable AVANT toute session. Rien
+# ne les verrouillait : on pouvait y ajouter une route et partir en production
+# sans qu'un seul test s'y oppose. Les épingler ne prouve pas qu'une route est
+# sûre — c'est la vue qui doit s'authentifier elle-même — mais plus personne ne
+# les élargit sans passer ici, où la règle est écrite.
+#
+# Vous ajoutez une entrée ? Écrivez d'abord, pour la route concernée, le test
+# « 401 sans jeton » et « 401 avec un mauvais jeton », puis complétez la liste.
+_EXPECTED_SETUP_ALLOWED = frozenset({
+    "auth.setup",
+    "auth.setup_test_kavita",
+    "companion.companion_embed_token",
+    "companion.companion_series_status",
+    "misc.healthz",
+    "static",
+    "sync.webhook",
+})
+
+_EXPECTED_LOGIN_ALLOWED = _EXPECTED_SETUP_ALLOWED | {"auth.login"}
+
+
+def test_setup_allowlist_has_not_grown_unnoticed():
+    import auth_manager
+
+    assert auth_manager._SETUP_ALLOWED_ENDPOINTS == _EXPECTED_SETUP_ALLOWED, (
+        "la frontière pré-setup a changé : ajoutez les tests 401 de la route, "
+        "puis mettez cette liste à jour"
+    )
+
+
+def test_login_allowlist_has_not_grown_unnoticed():
+    import auth_manager
+
+    assert auth_manager._LOGIN_ALLOWED_ENDPOINTS == _EXPECTED_LOGIN_ALLOWED, (
+        "la frontière pré-login a changé : ajoutez les tests 401 de la route, "
+        "puis mettez cette liste à jour"
+    )
+
+
+def test_the_login_gate_is_only_wider_by_the_login_page_itself():
+    """Le setup n'ajoute rien que le login n'ait : sinon une route serait
+    joignable avant la création du compte et plus après, ce qui n'a pas de sens."""
+    import auth_manager
+
+    assert auth_manager._SETUP_ALLOWED_ENDPOINTS <= auth_manager._LOGIN_ALLOWED_ENDPOINTS

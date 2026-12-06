@@ -340,3 +340,193 @@ def test_an_unknown_review_answers_404_not_a_login_redirect(review_app, isolated
     )
 
     assert res.status_code == 404
+
+
+# --- C115 : l'état d'une série, pour la pastille du Companion ---------------
+#
+# Cette route entre dans `_LOGIN_ALLOWED_ENDPOINTS` : elle est donc joignable
+# AVANT la barrière de session, et c'est sa propre vue qui authentifie. Rien ne
+# verrouille ces frozensets par ailleurs — `tests/test_healthz.py` en porte une
+# copie de commodité, déjà désynchronisée — donc la frontière se vérifie ici,
+# explicitement, ou elle ne se vérifie nulle part.
+
+
+def test_series_status_refuses_a_request_without_a_token(companion_app):
+    """Route pré-login : sans jeton, elle ne doit RIEN dire de l'instance."""
+    res = companion_app.test_client().get("/companion/series/7/status")
+
+    assert res.status_code == 401
+    body = res.get_json()
+    assert body["code"] == "unauthorized"
+    # Pas de fuite : ni version, ni état, ni existence de la série.
+    assert "server_version" not in body
+    assert "known" not in body
+
+
+def test_series_status_refuses_a_wrong_token(companion_app):
+    res = companion_app.test_client().get(
+        "/companion/series/7/status", headers={"X-Webhook-Token": "pas-le-bon"}
+    )
+    assert res.status_code == 401
+
+
+def test_series_status_answers_a_valid_token(companion_app, monkeypatch):
+    from routes import companion as companion_routes
+
+    monkeypatch.setattr(
+        companion_routes,
+        "load_config",
+        lambda: {"WEBHOOK_TOKEN": "w-secret", "UI_LANG": "fr", "VOLUME_ENRICHMENT_ENABLED": True},
+    )
+    res = companion_app.test_client().get(
+        "/companion/series/7/status", headers={"X-Webhook-Token": "w-secret"}
+    )
+
+    assert res.status_code == 200
+    body = res.get_json()
+    assert body["success"] is True
+    assert body["series_id"] == 7
+    # Le contrat que lit l'extension : chaque clé décide d'une couleur de
+    # pastille ou du retrait d'un bouton.
+    for key in (
+        "known", "status", "queued", "running", "pending_review",
+        "last_pass_at", "has_workshop_draft", "volumes_enabled", "server_version",
+    ):
+        assert key in body, f"{key} manque : l'extension s'en sert"
+    assert body["volumes_enabled"] is True
+
+
+def test_series_status_says_when_volumes_are_off(companion_app, monkeypatch):
+    """C'est ce drapeau qui retire le bouton Atelier : sans lui, le Companion
+    proposerait un bouton qui mène à un 403."""
+    from routes import companion as companion_routes
+
+    monkeypatch.setattr(
+        companion_routes,
+        "load_config",
+        lambda: {"WEBHOOK_TOKEN": "w-secret", "UI_LANG": "fr", "VOLUME_ENRICHMENT_ENABLED": False},
+    )
+    res = companion_app.test_client().get(
+        "/companion/series/7/status", headers={"X-Webhook-Token": "w-secret"}
+    )
+
+    assert res.get_json()["volumes_enabled"] is False
+
+
+def test_series_status_never_calls_kavita(companion_app, monkeypatch):
+    """La pastille s'affiche à chaque fiche ouverte : elle ne doit pas coûter un
+    aller-retour réseau, ni tomber quand Kavita est éteint."""
+    from kavita_api import KavitaAPI
+
+    def _boom(*a, **k):  # pragma: no cover - doit rester non appelé
+        raise AssertionError("la pastille ne doit joindre ni Kavita ni le réseau")
+
+    monkeypatch.setattr(KavitaAPI, "get_series", _boom)
+    monkeypatch.setattr(KavitaAPI, "fetch_series", _boom)
+
+    res = companion_app.test_client().get(
+        "/companion/series/7/status", headers={"X-Webhook-Token": "w-secret"}
+    )
+    assert res.status_code == 200
+
+
+def test_series_status_is_not_reachable_with_an_embed_token(companion_app):
+    """Un jeton d'embed n'ouvre PAS cette route.
+
+    Elle n'est pas dans `companion_embed_may_call`, et c'est voulu : si un jeton
+    de série suffisait, il faudrait en émettre un par fiche visitée — une
+    capacité de quinze minutes sur les routes de review, pour une pastille.
+    """
+    from services.companion_embed_auth import issue_embed_token
+
+    tok = issue_embed_token(7)
+    res = companion_app.test_client().get(
+        "/companion/series/7/status", headers={"X-Companion-Embed-Token": tok}
+    )
+    assert res.status_code == 401
+
+
+# --- C116 : « en file » et « en cours » sont deux états distincts ------------
+#
+# La pastille les peint de la même couleur aujourd'hui, mais les deux clés sont
+# au contrat servi à l'extension, et rien ne les vérifiait. La version initiale
+# déduisait « en cours » de `is_batch_active()`, un drapeau de PROCESS : une
+# série en attente passait pour en cours dès qu'une autre tournait.
+
+
+@pytest.fixture
+def _queue_state(monkeypatch):
+    """Pilote les deux files que lit `_series_queue_state`."""
+    from services import batch_queue as bq
+    from services import background_tasks as bt
+
+    def _set(*, sqlite_state=None, ram_ids=()):
+        monkeypatch.setattr(bq, "active_state", lambda sid: sqlite_state)
+        monkeypatch.setattr(bt, "queued_series_ids", lambda **kw: set(ram_ids))
+
+    return _set
+
+
+def _status(companion_app, monkeypatch, series_id=7):
+    from routes import companion as companion_routes
+
+    monkeypatch.setattr(
+        companion_routes,
+        "load_config",
+        lambda: {"WEBHOOK_TOKEN": "w-secret", "UI_LANG": "fr"},
+    )
+    res = companion_app.test_client().get(
+        f"/companion/series/{series_id}/status",
+        headers={"X-Webhook-Token": "w-secret"},
+    )
+    assert res.status_code == 200
+    return res.get_json()
+
+
+def test_series_waiting_in_the_batch_queue_is_queued_not_running(
+    companion_app, monkeypatch, _queue_state
+):
+    """Le cas qui mentait : ligne SQLite `queued`, et un lot tourne ailleurs."""
+    from services import batch_queue as bq
+
+    _queue_state(sqlite_state=bq.STATE_QUEUED)
+    monkeypatch.setattr(
+        "services.background_tasks.is_batch_active", lambda: True, raising=False
+    )
+
+    body = _status(companion_app, monkeypatch)
+    assert body["queued"] is True
+    assert body["running"] is False
+
+
+def test_series_being_processed_is_running_not_queued(
+    companion_app, monkeypatch, _queue_state
+):
+    from services import batch_queue as bq
+
+    _queue_state(sqlite_state=bq.STATE_RUNNING)
+
+    body = _status(companion_app, monkeypatch)
+    assert body["running"] is True
+    assert body["queued"] is False
+
+
+def test_a_job_without_a_sqlite_row_still_counts_as_queued(
+    companion_app, monkeypatch, _queue_state
+):
+    """Auto-sync, webhook, bouton de ligne : pas de ligne SQLite, file RAM seule."""
+    _queue_state(sqlite_state=None, ram_ids=(7,))
+
+    body = _status(companion_app, monkeypatch)
+    assert body["queued"] is True
+    assert body["running"] is False
+
+
+def test_an_idle_series_is_neither_queued_nor_running(
+    companion_app, monkeypatch, _queue_state
+):
+    _queue_state(sqlite_state=None, ram_ids=())
+
+    body = _status(companion_app, monkeypatch)
+    assert body["queued"] is False
+    assert body["running"] is False

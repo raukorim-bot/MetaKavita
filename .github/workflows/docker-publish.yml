@@ -3,7 +3,10 @@ name: Docker Build and Push
 on:
   push:
     branches: [ "main", "dev" ]
-    tags: [ "v*" ]
+    # Les releases GitHub taguent `1.7.2` (sans v) depuis la 1.5.7 ; le filtre
+    # `v*` seul a laissé six versions sans image numérotée. Les deux formes
+    # déclenchent, et `type=semver` retire le v s'il est là.
+    tags: [ "v*", "[0-9]*" ]
     # Guides et captures GitHub : pas dans l'image (assets/ est déjà
     # dans .dockerignore). CHANGELOG.md n'est pas ignoré — la modale
     # Nouveautés le lit au runtime depuis le conteneur.
@@ -53,12 +56,20 @@ jobs:
       # Tags :
       #   push sur main → :latest (+ :main)
       #   push sur dev  → :dev seulement (ne touche PAS à :latest)
-      #   tag git v1.6.1 → :1.6.1 (+ :1.6 + :1)
+      #   tag git 1.7.2 ou v1.7.2 → :1.7.2 (+ :1.7 + :1), jamais :latest
       - name: Docker meta (tags)
         id: meta
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/raukorim-bot/metakavita
+          # `latest=auto` est le défaut de metadata-action : sur un tag semver
+          # il ajoute `latest` de lui-même, en plus des entrées ci-dessous — le
+          # `enable=` de la ligne `type=raw,value=latest` ne l'en empêche pas.
+          # Rejouer les tags 1.6.1 → 1.7.1 a ainsi fait pointer `latest` sur
+          # 1.7.1 alors que la production était en 1.7.2. `latest` ne suit que
+          # `main`, et c'est la ligne explicite qui le décide, elle seule.
+          flavor: |
+            latest=false
           tags: |
             type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
             type=raw,value=main,enable=${{ github.ref == 'refs/heads/main' }}
@@ -75,3 +86,9 @@ jobs:
           platforms: linux/amd64,linux/arm64
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          # Le commit voyage jusque dans l'image, pas seulement dans ses labels :
+          # un label est une métadonnée de registre, illisible depuis l'intérieur
+          # du conteneur. `/healthz` a besoin de la valeur au runtime pour dire ce
+          # qu'il sert réellement, et non la version que le changelog annonce.
+          build-args: |
+            GIT_SHA=${{ github.sha }}
