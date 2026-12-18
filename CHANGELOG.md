@@ -1,8 +1,8 @@
-## [1.7.4] - 2026-12-18 (Kavita 0.9.2, and pages that stand on their own)
+## [1.7.4] - 2026-12-18 (Kavita 0.9.2, what it opens, and pages that stand on their own)
 
 EN
 ### ⚠️ Good to know
-Counted from **1.7.3**. A short release: one Kavita release to follow, and what an audit of the running application turned up.
+Counted from **1.7.3**. Kavita 0.9.2 is supported and three of its new abilities are put to use, alongside what an audit of the running application turned up.
 * **MetaKavita inside a dashboard? One variable to set.** Pages now refuse to be displayed inside another site. If you embed MetaKavita in Organizr, Homarr or a similar dashboard served from another address, add `FRAME_ANCESTORS=https://your-dashboard` to the container's environment. Everyone else has nothing to do.
 * **Kavita 0.9.2: nothing to prepare.** One thing needed adapting, and it only concerned what the Workshop displays; it is done. On an older Kavita, nothing changes for you.
 * **During a Kavita scan, a series you ask for by hand may wait.** Batches now pause while Kavita scans, and a manual request queues behind them, ten minutes at most. Turn off "wait for Kavita scans" in Config if you prefer the previous behaviour.
@@ -27,7 +27,7 @@ This section is for whoever reads the code; nothing here changes what you see.
 
 FR
 ### ⚠️ À savoir
-Comptée depuis la **1.7.3**. Une version courte : une version de Kavita à suivre, et ce qu'un audit de l'application lancée a fait ressortir.
+Comptée depuis la **1.7.3**. Kavita 0.9.2 est pris en charge et trois de ses nouvelles possibilités sont mises à profit, avec ce qu'un audit de l'application lancée a fait ressortir.
 * **MetaKavita dans un tableau de bord ? Une variable à poser.** Les pages refusent désormais d'être affichées à l'intérieur d'un autre site. Si vous intégrez MetaKavita à Organizr, Homarr ou un tableau de bord du même genre servi par une autre adresse, ajoutez `FRAME_ANCESTORS=https://votre-tableau-de-bord` à l'environnement du conteneur. Tous les autres n'ont rien à faire.
 * **Kavita 0.9.2 : rien à préparer.** Un seul point demandait une adaptation, et il ne touchait que ce qu'affiche l'Atelier ; elle est faite. Sur une version de Kavita antérieure, rien ne change pour vous.
 * **Pendant un scan Kavita, une série demandée à la main peut patienter.** Les lots se mettent en pause pendant que Kavita scanne, et une demande manuelle attend derrière eux, dix minutes au plus. Coupez « attendre les scans Kavita » dans Config si vous préférez le comportement d'avant.
