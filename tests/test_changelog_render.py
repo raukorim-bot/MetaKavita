@@ -311,9 +311,8 @@ def test_une_version_jamais_publiee_na_pas_de_titre_a_elle():
     comparer des notes de version pour savoir ce qu'il reçoit."""
     versions = re.findall(r"^## \[([0-9.]+)\]", CHANGELOG, flags=re.M)
 
-    assert versions[:2] == ["1.7.3", "1.7.2"]
+    assert versions[:3] == ["1.7.4", "1.7.3", "1.7.2"]
     assert "1.6.6" not in versions
-    assert "1.7.4" not in versions
     assert "1.7.5" not in versions
 
 

@@ -72,3 +72,7 @@ Voir [Companion](companion.md).
 Sonde de liveness non authentifiée (`HEALTHCHECK` Docker, Kubernetes, Portainer, Uptime Kuma). Elle ne lit pas la config, n'ouvre pas la base et ne contacte pas Kavita — une panne Kavita ne doit pas redémarrer un MetaKavita sain.
 
 `commit` dit **ce que votre conteneur exécute réellement**, là où `version` dit seulement ce que le changelog annonce : ce titre est écrit à l'ouverture d'un cycle, donc une image construite entre deux sorties porte déjà le numéro de la suivante. Si votre serveur tourne depuis un moment, comparez ce commit à celui de la release. Le même identifiant s'affiche, abrégé, dans la fenêtre « À propos ». Hors conteneur, le champ reste vide.
+
+## Attendre les scans Kavita (Kavita 0.9.2+)
+
+Pendant que Kavita scanne une bibliothèque, lot, auto-sync et webhook n'écrivent pas : ils attendent la fin du scan, 10 minutes au plus, puis continuent. Le journal dit quand l'attente commence et finit. Une série demandée à la main n'est pas retenue exprès, mais elle patiente derrière un lot qui attend. Se coupe dans Config (`WAIT_FOR_KAVITA_SCAN`). Sur un Kavita plus ancien, rien n'attend.

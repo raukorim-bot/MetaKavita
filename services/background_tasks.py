@@ -600,6 +600,45 @@ def _abandon_sync_item(series_id, is_batch: bool) -> None:
         broadcast_batch_progress(0, real_sends=real_sends)
 
 
+def _waits_for_kavita_scan(item) -> bool:
+    """Les passes sans personne devant l'écran attendent la fin d'un scan Kavita.
+
+    Lot, auto-sync et webhook simple, oui. Un clic sur une ligne, l'Atelier et
+    une demande du Companion (Super Review / Auto prioritaires), non : quelqu'un
+    attend la réponse, et c'est lui qui a choisi le moment.
+    """
+    if not isinstance(item, dict):
+        return False
+    if item.get("is_batch"):
+        return True
+    origin = _item_origin(item)
+    if origin == "auto":
+        return True
+    return origin == "webhook" and not (item.get("super_review") or item.get("force_auto"))
+
+
+def _wait_for_kavita_scan(config, t, item, series_id, series_name) -> str:
+    from services.scan_guard import wait_for_kavita_scan
+
+    should_stop = None
+    if item.get("is_batch"):
+        from services import batch_queue as bq
+
+        def should_stop():
+            return bq.should_skip_batch_item(series_id)
+
+    try:
+        return wait_for_kavita_scan(
+            config,
+            t,
+            label=series_label(series_name, series_id),
+            should_stop=should_stop,
+        )
+    except Exception as exc:  # noqa: BLE001 - l'attente ne doit jamais coûter la série
+        logging.debug("[Sync] attente de scan Kavita ignorée : %s", safe_exc_str(exc))
+        return "unknown"
+
+
 def _worker():
     """Consommateur unique de `sync_queue` (batch, webhook, auto-sync, clic ligne).
 
@@ -632,6 +671,11 @@ def _worker():
 
             config = load_config()
             t = translations.get(config.get('UI_LANG', 'fr'), translations['fr'])
+
+            if _waits_for_kavita_scan(item):
+                # Avant la garde d'annulation du lot : un Stop pendant l'attente
+                # y est vu, et la série n'est pas écrite.
+                _wait_for_kavita_scan(config, t, item, series_id, series_name)
 
             if is_batch:
                 from services import batch_queue as bq

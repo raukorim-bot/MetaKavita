@@ -970,6 +970,7 @@
             'send-selection': T().workshop_send_selection || 'Envoyer la sélection',
             magic: T().workshop_event_magic,
             reset: T().workshop_event_reset,
+            forget_match: T().workshop_event_forget_match,
             review: T().workshop_event_review
         };
         list.innerHTML = rows.map(function (h) {
@@ -1951,6 +1952,24 @@
                 if (data.payload) applyPayload(data.payload, false);
                 toast(T().workshop_event_reset || '');
             }).catch(function () { toast(T().err_network); });
+        });
+        var forgetMatch = document.getElementById('workshopForgetMatch');
+        if (forgetMatch) forgetMatch.addEventListener('click', function () {
+            if (!seriesId) return;
+            if (!window.confirm(T().workshop_forget_match_confirm || '')) return;
+            forgetMatch.disabled = true;
+            var sid = seriesId;
+            api('/api/series/' + sid + '/workshop/forget-match', { method: 'POST', body: {} })
+                .then(function (data) {
+                    toast((data && (data.success ? data.message : data.error)) || T().workshop_err);
+                    if (data && data.success && String(sid) === String(seriesId)) {
+                        payload.history = [{ event: 'forget_match', created_at: new Date().toISOString() }]
+                            .concat(payload.history || []);
+                        renderHistory();
+                    }
+                })
+                .catch(function () { toast(T().err_network); })
+                .then(function () { forgetMatch.disabled = false; });
         });
         document.getElementById('workshopReviewSeries').addEventListener('click', function () {
             forceSync({ review: true });

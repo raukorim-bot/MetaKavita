@@ -16,6 +16,7 @@ MetaKavita est un **outil de gestion interne (backoffice)** pour un LAN ou un r�
 * **SSRF (v1.6+) :** allowlist partagée pour couvertures et `/api/proxy-image` (http(s) uniquement, pas de credentials / localhost / IPs privées ; jusqu'à 3 redirects re-validés ; MIME `image/*`).
 * **XSS modal couvertures (v1.6+) :** construction via APIs DOM (`textContent`).
 * **Webhooks :** `WEBHOOK_TOKEN` cryptographique, régénérable depuis l'UI.
+* **En-têtes de réponse (v1.7.4+) :** chaque réponse porte `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `Content-Security-Policy: frame-ancestors 'self'` et `X-Frame-Options: SAMEORIGIN`. Un autre site ne peut pas afficher MetaKavita dans un cadre, sauf si vous le déclarez dans `FRAME_ANCESTORS`. Les scripts que les pages exécutent sont tous servis par MetaKavita lui-même.
 * **Masquage :** clés API censurées dans le DOM ; les logs d'auth Kavita n'affichent plus de préfixe de clé.
 
 `SECRET_KEY` et `WEBHOOK_TOKEN` sont générés au premier lancement. Garde-les secrets.

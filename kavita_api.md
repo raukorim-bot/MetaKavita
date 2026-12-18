@@ -179,3 +179,13 @@ explicite sexuel. Tags `hentai`/`futanari` peuvent forcer `x18` (BF81).
    Ce champ exige une chaîne de caractères CSV unique (`"https://site1.com,https://site2.com"`). L'envoi d'un tableau JSON `["url1", "url2"]` sur ce champ provoque l'échec de la désérialisation C#.
 3. **Interpretation des Statuts HTTP Kavita :**
    Kavita renvoie un code `200 OK` même lorsqu'une clé JSON est inconnue ou ignorée. La seule garantie d'écriture est le respect strict des noms de propriétés (ex: `publishers` au pluriel, `publisherLocked` au singulier) et de la séquence de transaction à 2 passages (*Unlock ➔ Write ➔ Lock*).
+
+---
+
+## 🆕 5. ROUTES PROPRES À KAVITA 0.9.2
+
+Toutes passent par `KavitaAPI._get_recent_route` (ou son équivalent POST) : jamais d'exception, 404/403 retenu une heure.
+
+* `GET /api/Server/media-errors` (admin) : en 0.9.2 chaque erreur porte `seriesId`, `libraryId`, `reason`, `isDismissed`. Juste après le scan qui la découvre, `seriesId` est `null` ; il n'est rempli qu'au scan suivant.
+* `POST /api/Series/clear-external-ids?seriesId=` (admin) : remet à zéro les identifiants externes de la série et de ses chapitres. Route absente : 404 au corps vide. Série inconnue : 404 `problem+json`.
+* `GET /api/Server/activity` (admin) : `running[]` ne garde que les tâches en cours ; un scan y passe par `FileScanProgress` puis `ScanProgress`, avec `libraryId`. `CoverUpdateProgress` n'est pas un scan.

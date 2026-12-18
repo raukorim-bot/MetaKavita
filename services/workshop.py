@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from config_manager import get_disabled_library_ids, load_config
 from db_manager import (
+    clear_series_forced_match,
     clear_volume_unit_overrides,
     clear_volume_unit_states,
     clear_workshop_history,
@@ -20,6 +21,7 @@ from db_manager import (
     get_volume_unit_states,
     get_workshop_series_override,
     list_workshop_history,
+    purge_series_hygiene_cache,
     record_lifetime_event,
     record_run_origin,
     record_workshop_history,
@@ -28,6 +30,7 @@ from db_manager import (
     update_status,
 )
 from kavita_api import KavitaAPI, refusal_reason
+from services import kavita_cover_cache
 from services.kavita_payload import mark_cover_manual
 from services.magic_input import (
     detect_volume_provider_from_url,
@@ -207,7 +210,12 @@ def cover_url_for(kind: str, entity_id, cover_image: str = "") -> str:
     kind = str(kind or "chapter")
     if kind not in _COVER_KINDS:
         kind = "chapter"
-    etag = cover_etag(cover_image)
+    if cover_image:
+        etag = cover_etag(cover_image)
+    else:
+        # Kavita 0.9.2 ne rend plus `coverImage` : la version est alors le
+        # repère de la dernière jaquette envoyée par MetaKavita, ou "0".
+        etag = kavita_cover_cache.local_version(kind, entity_id) or "0"
     try:
         from flask import has_request_context, url_for
 
@@ -1010,6 +1018,54 @@ def reset_workshop(api: KavitaAPI, series_id: int, chapter_id=None) -> Dict[str,
             "success": True,
             "index_forgotten": forgotten,
             "payload": payload,
+        }
+    finally:
+        release(series_id)
+
+
+def forget_series_match(api: KavitaAPI, series_id: int) -> Dict[str, Any]:
+    """« Oublier le mauvais appariement » d'une série (Kavita 0.9.2+).
+
+    Efface dans Kavita tous les identifiants externes de la série et de ses
+    chapitres (`POST /api/Series/clear-external-ids`), puis, et seulement si
+    Kavita a accepté, oublie côté MetaKavita tout ce qui ramènerait le même
+    appariement : l'ID forcé et le fournisseur imposé, les reviews manuelles en
+    attente (leurs candidats viennent de l'appariement), l'index de tomes
+    mémoïsé, et le cache d'Inventaire (identité et attendu tirés des anciens
+    identifiants).
+
+    Sur un Kavita plus ancien, rien n'est touché : effacer la mémoire de
+    MetaKavita en laissant à Kavita ses identifiants ne ferait qu'à moitié ce
+    que l'utilisateur a demandé, et la passe suivante relirait les identifiants
+    de Kavita.
+
+    Rend {"success": bool, "error": busy | not_found | unsupported | error, ...}.
+    """
+    from services import batch_queue as bq
+
+    if _pass_blocks(series_id) or bq.active_state(series_id) == "running":
+        return {"success": False, "error": "busy"}
+    claimed, release = _claim(series_id)
+    if not claimed:
+        return {"success": False, "error": "busy"}
+    try:
+        series, err = api.fetch_series(series_id)
+        if not series:
+            return {"success": False, "error": "not_found" if err == "series_not_found" else "error"}
+        state, detail = api.clear_series_external_ids(series_id)
+        if state != "ok":
+            return {"success": False, "error": state, "detail": detail}
+        forced_cleared = clear_series_forced_match(series_id)
+        reviews_dropped = delete_pending_by_series(series_id)
+        index_forgotten = forget_series(series_id)
+        purge_series_hygiene_cache(series_id, keep_overrides=True)
+        record_workshop_history(series_id, "forget_match", detail={"source": "forget_match"})
+        return {
+            "success": True,
+            "series_name": series.get("name") or "",
+            "forced_cleared": forced_cleared,
+            "reviews_dropped": reviews_dropped,
+            "index_forgotten": index_forgotten,
         }
     finally:
         release(series_id)

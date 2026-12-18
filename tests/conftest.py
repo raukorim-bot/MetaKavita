@@ -344,6 +344,18 @@ def _no_real_translation(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _isolated_cover_cache(tmp_path, monkeypatch):
+    """`KavitaAPI.upload_*_cover` note chaque jaquette envoyée dans
+    `DATA_DIR/kavita_covers` (BF216). Les tests qui envoient une jaquette sans
+    `isolated_db` écriraient donc dans le vrai dossier de données. Le chemin est
+    celui qu'`isolated_db` donne déjà : rien ne change pour ceux qui l'emploient."""
+    from services import kavita_cover_cache
+
+    root = tmp_path / "kavita_covers"
+    monkeypatch.setattr(kavita_cover_cache, "_root", lambda: str(root))
+
+
+@pytest.fixture(autouse=True)
 def _clean_batch_inventory_cache():
     """Le cache d'inventaire de `/batch-sync` est un global de module (voir
     `routes/sync.py::_get_batch_inventory`) : sans reset, un test qui n'envoie

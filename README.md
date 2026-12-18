@@ -77,4 +77,5 @@ Community feedback that shaped MetaKavita — thank you!
 
 * **Tech stack:** Python 3.11, Flask, Gunicorn (Eventlet WSGI), Flask-SocketIO, Curl-Cffi, BeautifulSoup4, Regex.
 * **Kavita API quirks:** [`kavita_api.md`](./kavita_api.md)
+* **Kavita versions:** checked against **Kavita 0.9.2**; older versions keep working. Three features need Kavita 0.9.2: unreadable files in the Inventory, "Forget the match" in the Workshop, and waiting for a library scan to finish before a batch writes.
 * **Community scrapers:** [community-scraper-metakavita](https://github.com/raukorim-bot/community-scraper-metakavita)

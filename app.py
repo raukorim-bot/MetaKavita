@@ -1,19 +1,19 @@
 """
-Point d'entrÃ©e de l'application MetaKavita.
+Point d'entrée de l'application MetaKavita.
 
 Ce module reste volontairement fin depuis le refactor architecture (voir
 DEVELOPER.md section 11) : il assemble l'application Flask (extensions,
 logging, middlewares, blueprints, handlers socket, workers de fond) mais ne
-contient plus aucune logique mÃ©tier ni aucune route directement. Toute la
-logique a Ã©tÃ© dÃ©placÃ©e vers :
-  - kavita_constants.py / models.py : contrats de donnÃ©es partagÃ©s
+contient plus aucune logique métier ni aucune route directement. Toute la
+logique a été déplacée vers :
+  - kavita_constants.py / models.py : contrats de données partagés
   - services/            : moteur d'enrichissement, workers de fond, changelog
   - routes/              : blueprints HTTP (auth, pages, config, series, sync, misc)
   - sockets/handlers.py  : handlers Socket.IO
 
-âš ï¸ Contrainte figÃ©e : Gunicorn est dÃ©marrÃ© avec `app:app` (voir Dockerfile).
-Cette variable `app` doit donc rester un objet Flask crÃ©Ã© au niveau module,
-et NON le rÃ©sultat d'une fabrique appelÃ©e conditionnellement.
+⚠️ Contrainte figée : Gunicorn est démarré avec `app:app` (voir Dockerfile).
+Cette variable `app` doit donc rester un objet Flask créé au niveau module,
+et NON le résultat d'une fabrique appelée conditionnellement.
 """
 
 import eventlet
@@ -117,12 +117,13 @@ from cors_config import (
     is_origin_allowed,
 )
 from db_manager import init_db
+from security_headers import apply_security_headers
 from services.changelog_service import get_current_version
 from services.background_tasks import start_background_workers
 
 app = Flask(__name__)
-# SECRET_KEY : toujours fournie par load_config() (gÃ©nÃ©rÃ©e au 1er boot).
-# Jamais de fallback hardcodÃ© public (ex-L1 audit).
+# SECRET_KEY : toujours fournie par load_config() (générée au 1er boot).
+# Jamais de fallback hardcodé public (ex-L1 audit).
 _boot_config = load_config()
 _secret_key = (_boot_config.get("SECRET_KEY") or "").strip()
 if not _secret_key:
@@ -134,8 +135,8 @@ if not _secret_key:
         )
     )
 app.config['SECRET_KEY'] = _secret_key
-# Cookie de session : Lax rÃ©duit le CSRF cross-site classique ; Secure Ã  activer
-# derriÃ¨re HTTPS via reverse-proxy (SESSION_COOKIE_SECURE=1).
+# Cookie de session : Lax réduit le CSRF cross-site classique ; Secure à activer
+# derrière HTTPS via reverse-proxy (SESSION_COOKIE_SECURE=1).
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
 app.config['SESSION_COOKIE_HTTPONLY'] = True
 if str(os.environ.get('SESSION_COOKIE_SECURE', '')).lower() in ('1', 'true', 'yes'):
@@ -143,24 +144,24 @@ if str(os.environ.get('SESSION_COOKIE_SECURE', '')).lower() in ('1', 'true', 'ye
 
 # --- CORS WHITELIST (Docker env CORS_ALLOWED_ORIGINS) ---
 # Origins explicites uniquement ; liste vide = Same-Origin (on ne passe pas le
-# kwarg Ã  Socket.IO pour conserver le comportement par dÃ©faut du package).
+# kwarg à Socket.IO pour conserver le comportement par défaut du package).
 CORS_ALLOWED_ORIGINS, CORS_STAR_IGNORED = parse_cors_allowed_origins_detailed()
 if CORS_ALLOWED_ORIGINS:
     socketio.init_app(app, cors_allowed_origins=CORS_ALLOWED_ORIGINS)
 else:
     socketio.init_app(app)
 # --- SUPPORT REVERSE PROXY & SUBPATH (TICKET C17) ---
-# Le nombre de proxies de confiance dÃ©cide si les en-tÃªtes `X-Forwarded-*` sont
-# crus ou ignorÃ©s, et ce n'est PAS un dÃ©tail cosmÃ©tique : `x_for` remplace
-# `request.remote_addr` par la valeur de `X-Forwarded-For`. DerriÃ¨re un reverse
-# proxy c'est le comportement correct. En exposition directe â€” l'application
-# Ã©coute sur 0.0.0.0, choix explicite du mainteneur pour l'extension Companion â€”
-# cet en-tÃªte est fourni par le client lui-mÃªme, donc le faire varier suffirait Ã 
-# rendre le verrouillage par IP de `auth_manager` totalement inopÃ©rant.
+# Le nombre de proxies de confiance décide si les en-têtes `X-Forwarded-*` sont
+# crus ou ignorés, et ce n'est PAS un détail cosmétique : `x_for` remplace
+# `request.remote_addr` par la valeur de `X-Forwarded-For`. Derrière un reverse
+# proxy c'est le comportement correct. En exposition directe — l'application
+# écoute sur 0.0.0.0, choix explicite du mainteneur pour l'extension Companion —
+# cet en-tête est fourni par le client lui-même, donc le faire varier suffirait à
+# rendre le verrouillage par IP de `auth_manager` totalement inopérant.
 #
-# `TRUSTED_PROXY_COUNT=0` dÃ©sactive l'ensemble des en-tÃªtes forwarded et fait
-# autoritÃ© sur le pair TCP rÃ©el. DÃ©faut `1` : comportement historique inchangÃ©
-# pour les installations existantes derriÃ¨re un proxy.
+# `TRUSTED_PROXY_COUNT=0` désactive l'ensemble des en-têtes forwarded et fait
+# autorité sur le pair TCP réel. Défaut `1` : comportement historique inchangé
+# pour les installations existantes derrière un proxy.
 _trusted_proxies = get_trusted_proxy_count()
 if _trusted_proxies:
     app.wsgi_app = ProxyFix(
@@ -199,15 +200,15 @@ if root_path:
 
 init_db()
 
-# AmorÃ§age optionnel du compte admin depuis ADMIN_PASSWORD_HASH (docker-compose).
-# Sans effet si un compte existe dÃ©jÃ  : cette fonction ne peut pas Ã©craser un mot
+# Amorçage optionnel du compte admin depuis ADMIN_PASSWORD_HASH (docker-compose).
+# Sans effet si un compte existe déjà : cette fonction ne peut pas écraser un mot
 # de passe en place.
 seed_user_from_env()
 
-# DurÃ©e de vie explicite de la session. Flask applique 31 jours par dÃ©faut Ã  une
-# session `permanent`, ce qui est trÃ¨s long pour une interface d'administration :
-# 7 jours conserve le confort du Â« rester connectÃ© Â» sans qu'un poste oubliÃ©
-# reste indÃ©finiment authentifiÃ©.
+# Durée de vie explicite de la session. Flask applique 31 jours par défaut à une
+# session `permanent`, ce qui est très long pour une interface d'administration :
+# 7 jours conserve le confort du « rester connecté » sans qu'un poste oublié
+# reste indéfiniment authentifié.
 app.config['PERMANENT_SESSION_LIFETIME'] = timedelta(days=7)
 
 log_cors_config(CORS_ALLOWED_ORIGINS, star_ignored=CORS_STAR_IGNORED)
@@ -218,7 +219,7 @@ def _apply_cors_headers(response):
     origin = request.headers.get("Origin")
     if not is_origin_allowed(origin, CORS_ALLOWED_ORIGINS):
         return response
-    # Ã‰cho uniquement d'une origin whitelistÃ©e (jamais un reflet aveugle).
+    # Écho uniquement d'une origin whitelistée (jamais un reflet aveugle).
     response.headers["Access-Control-Allow-Origin"] = origin.strip().rstrip("/")
     response.headers["Access-Control-Allow-Credentials"] = "true"
     response.headers["Access-Control-Allow-Headers"] = (
@@ -231,7 +232,7 @@ def _apply_cors_headers(response):
 
 @app.before_request
 def handle_cors_preflight():
-    """RÃ©pond au preflight OPTIONS avant le gate login (sinon redirect 302 casse CORS)."""
+    """Répond au preflight OPTIONS avant le gate login (sinon redirect 302 casse CORS)."""
     if request.method != "OPTIONS":
         return None
     if not is_origin_allowed(request.headers.get("Origin"), CORS_ALLOWED_ORIGINS):
@@ -244,25 +245,30 @@ def add_cors_headers(response):
     return _apply_cors_headers(response)
 
 
+@app.after_request
+def add_security_headers(response):
+    return apply_security_headers(response)
+
+
 # --- GATES D'AUTHENTIFICATION ---
-# L'ORDRE D'ENREGISTREMENT EST SIGNIFICATIF. Flask exÃ©cute les `before_request`
-# dans leur ordre de dÃ©claration :
+# L'ORDRE D'ENREGISTREMENT EST SIGNIFICATIF. Flask exécute les `before_request`
+# dans leur ordre de déclaration :
 #
-#   1. handle_cors_preflight (dÃ©clarÃ© plus haut) â€” un OPTIONS doit recevoir ses
-#      en-tÃªtes CORS et non un 302, sinon le preflight casse.
-#   2. setup_gate â€” sur une installation neuve aucun compte n'existe ; rediriger
+#   1. handle_cors_preflight (déclaré plus haut) — un OPTIONS doit recevoir ses
+#      en-têtes CORS et non un 302, sinon le preflight casse.
+#   2. setup_gate — sur une installation neuve aucun compte n'existe ; rediriger
 #      d'abord vers /login n'offrirait aucun moyen d'entrer.
-#   3. login_gate â€” exige une session une fois le compte crÃ©Ã©.
+#   3. login_gate — exige une session une fois le compte créé.
 #
-# Les deux gates vivent dans `auth_manager.py` plutÃ´t qu'ici, et ce n'est pas un
-# choix esthÃ©tique : `tests/conftest.py` n'importe jamais `app.py` (threads de
-# fond, logging fichier, chargement des scrapers Ã  l'import), donc une logique
-# Ã©crite directement dans ce module serait impossible Ã  tester. Voir
+# Les deux gates vivent dans `auth_manager.py` plutôt qu'ici, et ce n'est pas un
+# choix esthétique : `tests/conftest.py` n'importe jamais `app.py` (threads de
+# fond, logging fichier, chargement des scrapers à l'import), donc une logique
+# écrite directement dans ce module serait impossible à tester. Voir
 # tests/test_auth.py, qui les enregistre sur une app Flask ad hoc.
 #
-# âš ï¸ Les deux listes blanches portent sur des NOMS D'ENDPOINTS Flask
+# ⚠️ Les deux listes blanches portent sur des NOMS D'ENDPOINTS Flask
 # ('auth.login', 'sync.webhook', 'misc.healthz'...) : renommer un blueprint ou
-# une vue dÃ©place donc silencieusement la frontiÃ¨re de sÃ©curitÃ©.
+# une vue déplace donc silencieusement la frontière de sécurité.
 app.before_request(setup_gate)
 app.before_request(login_gate)
 
@@ -301,7 +307,7 @@ app.register_blueprint(library_audit_bp)
 app.register_blueprint(volume_enrichment_bp)
 app.register_blueprint(workshop_bp)
 
-# --- ENREGISTREMENT DES HANDLERS SOCKET.IO (effet de bord Ã  l'import) ---
+# --- ENREGISTREMENT DES HANDLERS SOCKET.IO (effet de bord à l'import) ---
 import sockets.handlers  # noqa: F401
 
 # --- VERSION & CONTEXTE GLOBAL DES TEMPLATES ---
@@ -320,9 +326,9 @@ def inject_globals():
         'proxy_cover_hosts': ScraperRegistry.get_proxy_cover_hosts(),
     }
 
-# --- DÃ‰MARRAGE DES WORKERS DE FOND (file de sync + auto-sync pÃ©riodique) ---
-# DÃ©marrÃ© une seule fois au chargement du module, comme avant le refactor,
-# pour rester compatible avec un dÃ©ploiement Gunicorn Ã  worker unique (-w 1).
+# --- DÉMARRAGE DES WORKERS DE FOND (file de sync + auto-sync périodique) ---
+# Démarré une seule fois au chargement du module, comme avant le refactor,
+# pour rester compatible avec un déploiement Gunicorn à worker unique (-w 1).
 start_background_workers()
 
 if __name__ == '__main__':

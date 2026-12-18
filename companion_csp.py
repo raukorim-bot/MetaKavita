@@ -8,11 +8,13 @@ Optional extra HTTP(S) origins via COMPANION_FRAME_ANCESTORS (CSV env or config)
 from __future__ import annotations
 
 import os
+import re
 from typing import Iterable, List, Optional
 from urllib.parse import urlparse
 
 
 EXTENSION_FRAME_ANCESTORS = ("chrome-extension:", "moz-extension:")
+_NETLOC_RE = re.compile(r"[A-Za-z0-9.\-]+(?::\d{1,5})?|\[[0-9A-Fa-f:.]+\](?::\d{1,5})?")
 
 
 def parse_companion_frame_ancestors(raw: Optional[str] = None) -> List[str]:
@@ -72,6 +74,11 @@ def is_http_origin(origin: Optional[str]) -> bool:
     if parsed.scheme not in ("http", "https"):
         return False
     if not parsed.netloc:
+        return False
+    # L'origine finit dans un en-tête `Content-Security-Policy`. Une espace ou
+    # un `;` y ouvrirait une autre source, voire une autre directive
+    # (`https://a.exemple *`) : hôte et port seulement.
+    if not _NETLOC_RE.fullmatch(parsed.netloc):
         return False
     # A bare origin has no path/query/fragment.
     return not parsed.path.strip("/") and not parsed.query and not parsed.fragment

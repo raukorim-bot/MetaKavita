@@ -191,6 +191,8 @@ def save_config_ajax():
             )
         if 'AUTO_SYNC_FORCE_UPDATE' in request.form:
             config['AUTO_SYNC_FORCE_UPDATE'] = request.form.get('AUTO_SYNC_FORCE_UPDATE') == 'true'
+        if 'WAIT_FOR_KAVITA_SCAN' in request.form:
+            config['WAIT_FOR_KAVITA_SCAN'] = request.form.get('WAIT_FOR_KAVITA_SCAN') == 'true'
         if 'AUTO_SYNC_CATCHUP_HOURS' in request.form:
             config['AUTO_SYNC_CATCHUP_HOURS'] = clamp_auto_sync_catchup_hours(
                 request.form.get('AUTO_SYNC_CATCHUP_HOURS'), 24

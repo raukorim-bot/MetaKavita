@@ -63,3 +63,7 @@ L'attendu peut être forcé à la main (**Attendu forcé** dans le [rapport de t
 Désactive-le depuis la sidebar (catégorie **Inventaire**) : panneau, cartouches et API disparaissent. Masquer l'Inventaire dans le [mode léger](dashboard.md#mode-léger) l'éteint aussi.
 
 Voir [Tomes](volumes.md) pour écrire les métadonnées d'album.
+
+## Fichiers illisibles (Kavita 0.9.2+)
+
+Le rapport de tomes liste, à part des métadonnées manquantes, les fichiers que Kavita n'a pas pu lire : nom, emplacement et raison. Un tome dont le fichier est en cause est signalé dans le tableau. Réparez ou remplacez le fichier, puis lancez un scan de la bibliothèque dans Kavita. Les erreurs que vous avez masquées dans Kavita ne sont pas reprises. Sur un Kavita plus ancien, le bloc n'apparaît pas.

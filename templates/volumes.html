@@ -9,7 +9,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,500;12..96,600;12..96,700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/volumes.css') }}">
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
+    <script src="{{ url_for('static', filename='vendor/socket.io-4.0.1.min.js') }}"></script>
     <script>
         document.documentElement.setAttribute('data-theme', localStorage.getItem('theme') || 'dark');
         document.documentElement.classList.add('workshop-page');
@@ -163,6 +163,7 @@
                         <button type="button" class="btn-secondary" id="workshopReviewSeries">{{ t.workshop_review_series }}</button>
                         <button type="button" class="btn-secondary" id="workshopSuperSeries">{{ t.workshop_super_series }}</button>
                         <button type="button" class="btn-secondary" id="workshopCascadeAllBtn" title="{{ t.workshop_cascade_all_tip }}"><svg class="workshop-btn-ico" aria-hidden="true"><use href="#mk-ico-cascade"></use></svg><span>{{ t.workshop_cascade_all }}</span></button>
+                        <button type="button" class="btn-secondary" id="workshopForgetMatch" title="{{ t.workshop_forget_match_tip }}">{{ t.workshop_forget_match }}</button>
                         <button type="button" class="btn-danger" id="workshopResetSeries">{{ t.workshop_reset_series }}</button>
                     </div>
                 </div>

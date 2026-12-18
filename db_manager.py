@@ -1810,6 +1810,30 @@ def save_series_override(override: SeriesOverride, *, purge_pending: bool = True
                 safe_exc_str(e),
             )
 
+def clear_series_forced_match(series_id) -> bool:
+    """Retire l'ID forcé et le fournisseur imposé d'une série, rien d'autre.
+
+    Titre alternatif, préférence d'éditeur, langues et champs ciblés restent :
+    ils disent comment écrire la fiche, pas à quelle œuvre elle correspond.
+    Rend True si une ligne a changé.
+    """
+    if not os.path.exists(DB_FILE):
+        init_db()
+    conn = _connect()
+    c = conn.cursor()
+    _ensure_schema(c)
+    c.execute(
+        "UPDATE series_cache SET forced_id = NULL, forced_provider = 'AUTO' "
+        "WHERE series_id = ? AND (COALESCE(forced_id, '') != '' "
+        "OR COALESCE(forced_provider, 'AUTO') != 'AUTO')",
+        (int(series_id),),
+    )
+    changed = c.rowcount > 0
+    conn.commit()
+    conn.close()
+    return changed
+
+
 def reset_errors():
     """Réinitialise les statuts NOT_FOUND et IGNORED en PENDING."""
     conn = _connect()
@@ -2135,6 +2159,9 @@ def save_volume_report_cache(series_id: int, report: dict):
         "primary": report.get("primary") or {},
         "completion": report.get("completion") or {},
         "chapters": report.get("chapters") or {},
+        # Fichiers que Kavita n'a pas pu lire (Kavita 0.9.2+), déjà plafonnés
+        # par `build_volume_report`.
+        "media_errors": report.get("media_errors") or [],
     }
     now = datetime.now(timezone.utc).isoformat()
     conn = _connect()

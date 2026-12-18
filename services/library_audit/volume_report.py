@@ -102,9 +102,11 @@ def _has_isbn(obj: dict) -> bool:
 
 
 def _has_cover(obj: dict) -> bool:
-    if obj.get("coverImage") or obj.get("CoverImage"):
-        return True
-    # chapters sometimes expose pages with cover elsewhere — treat coverImageLocked as weak signal
+    # `coverImage` jusqu'à Kavita 0.9.1 ; la 0.9.2 l'a remplacé par le booléen
+    # `hasCoverImage`. Lire les deux : aucune version n'est exigée.
+    for key in ("coverImage", "CoverImage", "hasCoverImage", "HasCoverImage"):
+        if obj.get(key):
+            return True
     return False
 
 
@@ -114,6 +116,48 @@ def _positive_int(val: Any) -> Optional[int]:
     except (TypeError, ValueError):
         return None
     return n if n > 0 else None
+
+
+#: Fichiers illisibles gardés dans le rapport (et dans son cache) : le compte
+#: reste exact au-delà, seule la liste est tronquée.
+MAX_REPORTED_MEDIA_ERRORS = 50
+
+
+def _norm_path(path: Any) -> str:
+    return str(path or "").replace("\\", "/").strip()
+
+
+def _unreadable_files(media_errors: Optional[List[dict]]) -> List[dict]:
+    """Fichiers illisibles, dédoublonnés par chemin (une ligne par raison chez Kavita)."""
+    out: List[dict] = []
+    seen: Set[str] = set()
+    for err in media_errors or []:
+        if not isinstance(err, dict):
+            continue
+        path = _norm_path(err.get("path"))
+        if not path or path in seen:
+            continue
+        seen.add(path)
+        out.append(
+            {
+                "path": str(err.get("path") or ""),
+                "file": str(err.get("file") or path.rsplit("/", 1)[-1]),
+                "reason": str(err.get("reason") or "unknown"),
+                "details": str(err.get("details") or ""),
+            }
+        )
+    return out
+
+
+def _chapter_paths(chap: dict) -> Set[str]:
+    files = chap.get("files") or chap.get("Files") or []
+    if not isinstance(files, list):
+        return set()
+    return {
+        _norm_path(f.get("filePath") or f.get("FilePath"))
+        for f in files
+        if isinstance(f, dict) and (f.get("filePath") or f.get("FilePath"))
+    }
 
 
 def format_number_ranges(numbers: List[Any], *, max_groups: int = 8) -> str:
@@ -252,8 +296,17 @@ def build_volume_report(
     *,
     series_name: str = "",
     catalog: Optional[Dict[str, Any]] = None,
+    media_errors: Optional[List[dict]] = None,
 ) -> Dict[str, Any]:
-    """Pure function: Kavita volumes JSON (+ optional catalogue count) → hygiene report."""
+    """Pure function: Kavita volumes JSON (+ optional catalogue count) → hygiene report.
+
+    `media_errors` : fichiers de la série que Kavita n'a pas pu lire
+    (`KavitaAPI.get_series_media_errors`, Kavita 0.9.2+). Ils sont rapportés à
+    part des métadonnées manquantes : un fichier illisible n'a souvent ni tome
+    ni chapitre dans Kavita, et quand il en a un, l'unité est marquée.
+    """
+    unreadable = _unreadable_files(media_errors)
+    unreadable_paths = {_norm_path(e["path"]) for e in unreadable}
     units: List[Dict[str, Any]] = []
     story_nums: List[float] = []
     chapter_nums: List[float] = []
@@ -304,6 +357,7 @@ def build_volume_report(
                     "has_cover": _has_cover(vol),
                     "is_special": is_special,
                     "is_loose": is_loose_vol,
+                    "unreadable": False,
                 }
             )
             continue
@@ -331,6 +385,8 @@ def build_volume_report(
                     "has_cover": _has_cover(chap) or _has_cover(vol),
                     "is_special": chap_special,
                     "is_loose": is_loose_vol,
+                    "unreadable": bool(unreadable_paths)
+                    and bool(_chapter_paths(chap) & unreadable_paths),
                 }
             )
 
@@ -538,7 +594,9 @@ def build_volume_report(
             "completion_ratio": completion_ratio,
             "forced_expected": forced,
             "out_of_range_count": len(out_of_range),
+            "unreadable_files": len(unreadable),
         },
+        "media_errors": unreadable[:MAX_REPORTED_MEDIA_ERRORS],
         "badge": badge,
         "publication_status": publication_status or "UNKNOWN",
     }
