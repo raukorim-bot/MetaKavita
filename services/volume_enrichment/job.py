@@ -34,7 +34,11 @@ from secure_logging import safe_exc_str, series_label
 from services.cooperative import yield_to_worker
 from services.volume_enrichment.apply import apply_plan
 from services.volume_enrichment.index_cache import resolve_index_cached
-from services.volume_enrichment.matching import unmatchable_reason, units_from_volumes
+from services.volume_enrichment.matching import (
+    unit_isbn,
+    unmatchable_reason,
+    units_from_volumes,
+)
 from services.volume_enrichment.plan import build_plan
 from services.volume_enrichment.providers import (
     credits_fetcher,
@@ -69,12 +73,104 @@ _EXTERNAL_ID_HINTS = {
 }
 
 
-def provider_hints(series: Optional[dict]) -> Dict[str, Any]:
+#: Plafond des ISBN transmis : de quoi reconnaître l'édition, pas le catalogue
+#: entier d'une série de deux cents chapitres.
+MAX_ISBN_HINTS = 20
+
+
+def _hint_isbn(raw: Any) -> str:
+    """ISBN-10 ou ISBN-13 réduit à ses chiffres (et au X final d'un ISBN-10), ou `""`."""
+    text = "".join(ch for ch in str(raw or "").upper() if ch.isdigit() or ch == "X")
+    if len(text) == 13 and text.isdigit():
+        return text
+    if len(text) == 10 and text[:9].isdigit() and (text[9].isdigit() or text[9] == "X"):
+        return text
+    return ""
+
+
+def _hint_language(raw: Any) -> str:
+    """« fr », « FR », « fr-FR » → `fr` ; tout le reste (« Français », vide) → `""`."""
+    text = str(raw or "").strip().lower().replace("_", "-")
+    code = text.split("-", 1)[0]
+    if len(code) == 2 and code.isascii() and code.isalpha():
+        return code
+    return ""
+
+
+def edition_hints(series: Optional[dict], units: Optional[List[Dict[str, Any]]]) -> Dict[str, Any]:
+    """Ce que la bibliothèque possède : de quoi choisir la bonne édition.
+
+    Un fournisseur dont le catalogue regroupe les tomes par édition (standard,
+    deluxe, intégrale ; papier ou numérique ; fr ou en) n'avait que le titre et
+    l'année pour trancher. Les ISBN déjà portés par les chapitres désignent
+    l'édition sans ambiguïté, le nombre de tomes et la langue la situent.
+
+    Tout vient de la série et des unités déjà lues : aucune requête de plus.
+    Une clé inconnue reste absente — jamais `None`, `0` ni liste vide — et
+    jamais `isbn` au singulier, que les scrapers lisent comme « l'ISBN de ce
+    livre-ci » et qui désignerait le tome 1 pour toute la série.
+    """
+    hints: Dict[str, Any] = {}
+    units = [u for u in (units or []) if isinstance(u, dict)]
+
+    isbns: List[str] = []
+    seen = set()
+    for unit in units:
+        isbn = _hint_isbn(unit_isbn(unit))
+        if isbn and isbn not in seen:
+            seen.add(isbn)
+            isbns.append(isbn)
+            if len(isbns) >= MAX_ISBN_HINTS:
+                break
+    if isbns:
+        hints["isbns"] = isbns
+
+    # Des TOMES, pas des chapitres : une série rangée en chapitres libres en
+    # compterait deux cents là où l'édition en a vingt, et le fournisseur
+    # écarterait la bonne. Sans tome numéroté, la clé reste absente.
+    owned = {
+        str(u.get("volume_number"))
+        for u in units
+        if u.get("volume_number") is not None and not u.get("is_special")
+    }
+    if owned:
+        hints["volume_count"] = len(owned)
+
+    # `SeriesDto` ne porte pas de langue ; `ChapterDto` si (LanguageISO du
+    # ComicInfo). La série est lue d'abord, par tolérance ; sinon les chapitres,
+    # à condition qu'ils s'accordent : une série mêlant deux langues ne dit pas
+    # laquelle est la sienne.
+    language = _hint_language((series or {}).get("language"))
+    if not language:
+        found = {
+            code
+            for code in (_hint_language((u.get("chapter") or {}).get("language")) for u in units)
+            if code
+        }
+        if len(found) == 1:
+            language = found.pop()
+    if language:
+        hints["language"] = language
+    return hints
+
+
+def provider_hints(
+    series: Optional[dict], units: Optional[List[Dict[str, Any]]] = None
+) -> Dict[str, Any]:
     """Ce que la série sait déjà d'elle-même, à l'usage des fournisseurs.
 
     Kavita rend `0` pour « pas d'identifiant » : c'est une absence, pas un
     numéro, et l'envoyer ferait chercher le run 0.
+
+    `units` (les unités Kavita déjà lues, **toutes**, avant le tri de reprise)
+    ajoute les indices d'édition (`edition_hints`).
     """
+    hints = _series_hints(series)
+    hints.update(edition_hints(series, units))
+    return hints
+
+
+def _series_hints(series: Optional[dict]) -> Dict[str, Any]:
     series = series or {}
     hints: Dict[str, Any] = {"year": series.get("year")}
     for kavita_key, hint_key in _EXTERNAL_ID_HINTS.items():
@@ -403,6 +499,9 @@ def _enrich_one_series_locked(
     else:
         volumes, read_error = api.get_series_volumes(series_id), None
     units = units_from_volumes(volumes or [])
+    # Avant le tri de reprise : les indices d'édition décrivent ce que la
+    # bibliothèque possède, pas ce qu'il reste à écrire.
+    hints = provider_hints(series, units)
     if not units and read_error:
         logging.warning(
             "[Tomes] %s laissée ouverte : tomes illisibles (%s)",
@@ -473,7 +572,7 @@ def _enrich_one_series_locked(
             library_type=library_type,
             forced_id=str(cached.get("forced_id") or ""),
             forced_provider=str(cached.get("forced_provider") or ""),
-            existing_metadata=provider_hints(series),
+            existing_metadata=hints,
             should_cancel=should_cancel,
             experimental=experimental,
             config=config,
@@ -784,7 +883,7 @@ def build_series_plan(
             force=force,
             forced_id=str(cached.get("forced_id") or ""),
             forced_provider=str(cached.get("forced_provider") or ""),
-            existing_metadata=provider_hints(series),
+            existing_metadata=provider_hints(series, units),
             experimental=experimental,
             config=config,
             should_cancel=should_cancel,

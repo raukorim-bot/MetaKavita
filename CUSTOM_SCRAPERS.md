@@ -180,6 +180,8 @@ Si vous codez votre propre scraper, MetaKavita rejettera votre fichier si ces r�
 ### 1. La classe `BaseScraper`
 Votre classe **doit** hériter de `BaseScraper`. C'est ce qui indique à l'Auto-Découverte que votre fichier est un scraper valide.
 
+Pour l'enrichissement par tome, `fetch_volume_index` reçoit dans `existing_metadata` ce que la bibliothèque sait déjà : `year` (peut valoir `None`), les identifiants externes (`anilist_id`, `mal_id`, `hardcover_id`, `metron_id`, `comicvine_id`, `mangabaka_id`, `cbr_id`), `localizedName`, `alternative_titles`, et, pour choisir la bonne édition, `isbns` (ISBN des tomes possédés, 20 au plus), `volume_count` (tomes possédés, hors-série exclus) et `language` (code à deux lettres) ; hormis `year`, une clé inconnue est absente, et `isbn` au singulier n'y figure jamais.
+
 ### 2. Le paramètre `needs_api_key`
 Si le site que vous ciblez requiert une clé API (comme ComicVine ou Google Books), définissez `needs_api_key = True`. 
 **Magie de MetaKavita :** L'interface web générera automatiquement un champ de mot de passe sécurisé pour l'utilisateur, et vous pourrez récupérer la clé dans votre code via `load_config().get("VOTRE_ID_API_KEY")`.

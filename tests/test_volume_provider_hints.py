@@ -125,3 +125,161 @@ class TestLePlanLesTransmet:
             "l'identifiant connu de Kavita n'est pas arrivé au fournisseur : "
             "la série sera redevinée par recherche de titre"
         )
+
+
+def _vol(vol_id, number, chapters):
+    return {"id": vol_id, "number": number, "chapters": chapters}
+
+
+class TestLesIndicesDEdition:
+    """Un catalogue rangé par édition (standard, deluxe, intégrale ; fr, en) ne
+    peut choisir la bonne qu'en sachant ce que la bibliothèque possède."""
+
+    def _units(self, volumes):
+        from services.volume_enrichment.matching import units_from_volumes
+
+        return units_from_volumes(volumes)
+
+    def test_isbns_volume_count_et_langue_sont_transmis(self):
+        units = self._units(
+            [
+                _vol(1, 1, [{"id": 11, "number": "1", "isbn": "978-2-505-00001-2", "language": "fr"}]),
+                _vol(2, 2, [{"id": 12, "number": "2", "isbn": "9782505000029", "language": "FR"}]),
+                _vol(3, 100000, [{"id": 13, "number": "0", "isbn": "2505000031", "isSpecial": True}]),
+            ]
+        )
+
+        hints = provider_hints({"year": 2001}, units)
+
+        assert hints["isbns"] == ["9782505000012", "9782505000029", "2505000031"]
+        assert hints["volume_count"] == 2
+        assert hints["language"] == "fr"
+        assert hints["year"] == 2001
+
+    def test_les_isbn_sont_dedoublonnes_et_plafonnes(self):
+        from services.volume_enrichment.job import MAX_ISBN_HINTS
+
+        chapters = [
+            {"id": 100 + n, "number": str(n), "isbn": f"978000000{n:04d}"} for n in range(30)
+        ]
+        units = self._units([_vol(n, n, [c]) for n, c in enumerate(chapters, start=1)])
+        units.append(dict(units[0]))  # le même ISBN une deuxième fois
+
+        hints = provider_hints({}, units[:2] + [units[-1]])
+        assert hints["isbns"] == ["9780000000000", "9780000000001"]
+
+        assert len(provider_hints({}, units)["isbns"]) == MAX_ISBN_HINTS
+
+    def test_un_isbn_illisible_est_ecarte(self):
+        units = self._units([_vol(1, 1, [{"id": 11, "number": "1", "isbn": "12345"}])])
+
+        assert "isbns" not in provider_hints({}, units)
+
+    def test_jamais_la_cle_isbn_au_singulier(self):
+        """`isbn` est lu par les scrapers comme « l'ISBN de ce livre-ci » : posé
+        par la série, il désignerait le tome 1 pour tous les autres."""
+        units = self._units([_vol(1, 1, [{"id": 11, "number": "1", "isbn": "9782505000012"}])])
+
+        assert "isbn" not in provider_hints({}, units)
+
+    def test_une_cle_inconnue_reste_absente(self):
+        units = self._units([_vol(1, 100000, [{"id": 11, "number": "0", "isSpecial": True}])])
+
+        hints = provider_hints({"year": 1990}, units)
+
+        assert "isbns" not in hints
+        assert "volume_count" not in hints
+        assert "language" not in hints
+        assert provider_hints({"year": 1990}) == {"year": 1990}
+
+    def test_volume_count_compte_des_tomes_pas_des_chapitres(self):
+        """Deux cents chapitres libres ne font pas deux cents tomes : le
+        fournisseur écarterait l'édition en vingt volumes, la bonne."""
+        en_tomes = self._units(
+            [_vol(1, 1, [{"id": 11, "number": "1"}, {"id": 12, "number": "2"}, {"id": 13, "number": "3"}])]
+        )
+        assert provider_hints({}, en_tomes)["volume_count"] == 1
+
+        libres = self._units(
+            [_vol(9, -100000, [{"id": 20 + n, "number": str(n)} for n in range(1, 6)])]
+        )
+        assert libres and "volume_count" not in provider_hints({}, libres)
+
+    def test_des_langues_qui_divergent_ne_disent_rien(self):
+        units = self._units(
+            [
+                _vol(1, 1, [{"id": 11, "number": "1", "language": "fr"}]),
+                _vol(2, 2, [{"id": 12, "number": "2", "language": "en"}]),
+            ]
+        )
+
+        assert "language" not in provider_hints({}, units)
+
+    def test_la_langue_de_la_serie_passe_avant_les_chapitres(self):
+        units = self._units([_vol(1, 1, [{"id": 11, "number": "1", "language": "en"}])])
+
+        assert provider_hints({"language": "fr-FR"}, units)["language"] == "fr"
+        assert "language" not in provider_hints({"language": "Français"}, [])
+
+
+class TestLaPasseLesTransmet:
+    def test_build_series_plan_passe_les_indices_d_edition(self, monkeypatch):
+        from services.volume_enrichment import job
+
+        vu = {}
+
+        class _Api:
+            def get_series(self, series_id):
+                return {"id": series_id, "name": "Blacksad", "libraryType": "Comic"}
+
+            def get_series_volumes(self, series_id):
+                return [
+                    _vol(1, 1, [{"id": 11, "number": "1", "isbn": "9782205050165", "language": "fr"}]),
+                    _vol(2, 2, [{"id": 12, "number": "2"}]),
+                ]
+
+        def _fake_resolve(series_id, name, units, **kwargs):
+            vu.update(kwargs.get("existing_metadata") or {})
+            return "BEDETHEQUE", {}, False
+
+        monkeypatch.setattr(job, "resolve_index_cached", _fake_resolve)
+        monkeypatch.setattr(job, "get_all_cached_data", lambda: {})
+        monkeypatch.setattr(job, "translate_plan_summaries", lambda plan, config: plan)
+
+        job.build_series_plan(_Api(), 42, config={})
+
+        assert vu.get("isbns") == ["9782205050165"]
+        assert vu.get("volume_count") == 2
+        assert vu.get("language") == "fr"
+
+    def test_la_passe_compte_aussi_les_tomes_deja_regles_a_la_reprise(self, monkeypatch):
+        """La reprise retire les unités déjà réglées : les indices décrivent ce
+        que la bibliothèque possède, pas ce qu'il reste à écrire."""
+        from services.volume_enrichment import job
+
+        vu = {}
+
+        class _Api:
+            def get_library_type_for_series(self, series_id):
+                return "Comic"
+
+            def fetch_series_volumes(self, series_id):
+                return [
+                    _vol(1, 1, [{"id": 11, "number": "1", "isbn": "9782205050165"}]),
+                    _vol(2, 2, [{"id": 12, "number": "2"}]),
+                ], None
+
+        def _fake_resolve(name, units, **kwargs):
+            vu.update(kwargs.get("existing_metadata") or {})
+            return "", {}
+
+        monkeypatch.setattr(job, "resolve_index", _fake_resolve)
+        monkeypatch.setattr(job, "get_volume_unit_states", lambda sid: {11: {"status": "done"}})
+        monkeypatch.setattr(job, "get_volume_unit_overrides", lambda sid: {})
+        monkeypatch.setattr(job, "mark_series_pass_done", lambda *a, **k: None)
+        monkeypatch.setattr(job, "_SETTLED_UNIT_STATES", {"done"})
+
+        job._enrich_one_series_locked(_Api(), {"id": 7, "name": "Blacksad"}, resume=True, cache={})
+
+        assert vu.get("isbns") == ["9782205050165"]
+        assert vu.get("volume_count") == 2

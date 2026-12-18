@@ -129,6 +129,15 @@ class BaseScraper(ABC):
         Chaque payload peut porter `title`, `summary`, `release_date`, `isbn`
         et `cover_url`. Les clés absentes ne sont pas écrites.
 
+        `existing_metadata` : indices de la série — `year` (peut valoir
+        `None`) et, chacun absent s'il est inconnu, les identifiants externes (`anilist_id`, `mal_id`,
+        `hardcover_id`, `metron_id`, `comicvine_id`, `mangabaka_id`, `cbr_id`,
+        en chaînes), `localizedName`, `alternative_titles`, et de quoi choisir
+        l'édition possédée : `isbns` (ISBN-10/13 en chiffres, dédoublonnés, 20
+        au plus), `volume_count` (unités possédées hors-série) et `language`
+        (code à deux lettres en minuscules). Jamais `isbn` au singulier : il
+        désigne un livre précis, pas une série.
+
         `wanted_numbers` : numéros Kavita déjà normalisés (`number_key`), hors
         specials. `None` = lister comme avant (outils, aperçu sans série).
         `should_cancel` : callable sans argument ; s'il rend vrai **dans** la
