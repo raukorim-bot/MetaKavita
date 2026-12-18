@@ -76,6 +76,22 @@ MAX_COVER_BYTES = 20 * 1024 * 1024
 COVER_FETCH_TIMEOUT_SECONDS = 20
 
 
+def _note_cover_sent(kind: str, entity_id) -> None:
+    """Change la version de la jaquette que MetaKavita vient d'envoyer.
+
+    Depuis Kavita 0.9.2, les DTO ne portent plus `coverImage` : rien de ce que
+    Kavita rend ne distingue l'ancienne jaquette de la nouvelle. Sans ce repère,
+    l'Atelier garderait à l'écran celle d'avant (`services/kavita_cover_cache`).
+    Jamais bloquant : une écriture réussie ne doit pas échouer sur un cache.
+    """
+    try:
+        from services import kavita_cover_cache
+
+        kavita_cover_cache.bump(kind, entity_id)
+    except Exception:
+        pass
+
+
 def _cover_http_session():
     """Session `curl_cffi` utilisable sous le worker eventlet.
 
@@ -1305,6 +1321,7 @@ class KavitaAPI:
             if res.status_code != 200:
                 logging.error(self.t.get("log_cover_upload_http_err", "[Upload Cover] Erreur Kavita : code {0}").format(res.status_code))
                 return False, f"Code {res.status_code}"
+            _note_cover_sent("chapter", chapter_id)
             return True, self.t.get("msg_cover_updated", "Couverture mise à jour et verrouillée avec succès")
         except Exception as e:
             logging.error(self.t.get("log_cover_upload_err", "[Erreur Upload Cover] {0}").format(safe_exc_str(e)))
@@ -1339,6 +1356,7 @@ class KavitaAPI:
                 logging.error(self.t.get("log_cover_upload_http_err", "[Upload Cover] Erreur Kavita : code {0}").format(res.status_code))
                 return False, f"Code {res.status_code}"
 
+            _note_cover_sent("series", series_id)
             return True, self.t.get("msg_cover_updated", "Couverture mise à jour et verrouillée avec succès")
 
         except Exception as e:

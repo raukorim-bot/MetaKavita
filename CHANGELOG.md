@@ -1,3 +1,29 @@
+## [1.7.4] - 2026-12-18 (Kavita 0.9.2)
+
+EN
+### ⚠️ Good to know
+Counted from **1.7.3**. A short release, for one Kavita release.
+* **Kavita 0.9.2: nothing to prepare.** One thing needed adapting, and it only concerned what the Workshop displays; it is done. On an older Kavita, nothing changes for you.
+
+### ✨ What's new
+* **Kavita 0.9.2 is supported** — Kavita 0.9.2 reworked how it stores covers and scans libraries. Everything MetaKavita asks of Kavita was checked against it: writing series and volume metadata, sending covers, reading them back, triggering scans and signing in with your API key all work as before.
+
+### 🐛 Bug Fixes
+* **BF216. On Kavita 0.9.2, the Workshop shows the cover you just sent** — Kavita 0.9.2 no longer says which image file a cover is, and the Workshop relied on that to know when to refresh the copy it keeps: after a new cover was sent, the previous one stayed on screen. MetaKavita now remembers each cover it sends and refreshes it at once; a cover changed from Kavita itself shows up within about five minutes. The Inventory also recognises a volume's cover on 0.9.2. Tests: `tests/test_kavita_092_covers.py`.
+
+FR
+### ⚠️ À savoir
+Comptée depuis la **1.7.3**. Une version courte, pour une version de Kavita.
+* **Kavita 0.9.2 : rien à préparer.** Un seul point demandait une adaptation, et il ne touchait que ce qu'affiche l'Atelier ; elle est faite. Sur une version de Kavita antérieure, rien ne change pour vous.
+
+### ✨ Nouveautés
+* **Kavita 0.9.2 est pris en charge** — Kavita 0.9.2 a revu sa façon de ranger les jaquettes et d'analyser les bibliothèques. Tout ce que MetaKavita demande à Kavita a été contrôlé face à cette version : l'écriture des métadonnées de série et de tome, l'envoi des jaquettes, leur relecture, le lancement d'une analyse et la connexion par clé d'API fonctionnent comme avant.
+
+### 🐛 Correctifs
+* **BF216. Sur Kavita 0.9.2, l'Atelier montre la jaquette que vous venez d'envoyer** — Kavita 0.9.2 ne dit plus quel fichier image porte une jaquette, et l'Atelier s'y fiait pour savoir quand rafraîchir la copie qu'il garde : après l'envoi d'une nouvelle jaquette, la précédente restait à l'écran. MetaKavita retient désormais chaque jaquette qu'il envoie et la rafraîchit aussitôt ; une jaquette changée depuis Kavita même apparaît en cinq minutes environ. L'Inventaire reconnaît aussi la jaquette d'un tome sur la 0.9.2. Tests : `tests/test_kavita_092_covers.py`.
+
+---
+
 ## [1.7.3] - 2026-12-06 (Knowing what actually runs)
 
 EN

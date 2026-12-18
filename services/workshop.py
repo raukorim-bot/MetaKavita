@@ -28,6 +28,7 @@ from db_manager import (
     update_status,
 )
 from kavita_api import KavitaAPI, refusal_reason
+from services import kavita_cover_cache
 from services.kavita_payload import mark_cover_manual
 from services.magic_input import (
     detect_volume_provider_from_url,
@@ -207,7 +208,12 @@ def cover_url_for(kind: str, entity_id, cover_image: str = "") -> str:
     kind = str(kind or "chapter")
     if kind not in _COVER_KINDS:
         kind = "chapter"
-    etag = cover_etag(cover_image)
+    if cover_image:
+        etag = cover_etag(cover_image)
+    else:
+        # Kavita 0.9.2 ne rend plus `coverImage` : la version est alors le
+        # repère de la dernière jaquette envoyée par MetaKavita, ou "0".
+        etag = kavita_cover_cache.local_version(kind, entity_id) or "0"
     try:
         from flask import has_request_context, url_for
 

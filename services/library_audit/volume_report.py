@@ -102,9 +102,11 @@ def _has_isbn(obj: dict) -> bool:
 
 
 def _has_cover(obj: dict) -> bool:
-    if obj.get("coverImage") or obj.get("CoverImage"):
-        return True
-    # chapters sometimes expose pages with cover elsewhere — treat coverImageLocked as weak signal
+    # `coverImage` jusqu'à Kavita 0.9.1 ; la 0.9.2 l'a remplacé par le booléen
+    # `hasCoverImage`. Lire les deux : aucune version n'est exigée.
+    for key in ("coverImage", "CoverImage", "hasCoverImage", "HasCoverImage"):
+        if obj.get(key):
+            return True
     return False
 
 

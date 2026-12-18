@@ -114,11 +114,16 @@ def kavita_cover(kind, entity_id):
         ctype = code if isinstance(code, str) and code.startswith("image/") else "image/jpeg"
         kavita_cover_cache.write(name, entity_id, etag, data, ctype)
     quoted = f'"{etag}"'
+    # Une version faible ne garantit pas que la jaquette n'a pas changé depuis
+    # Kavita : ni `immutable`, ni 304 sur sa seule foi.
+    weak = kavita_cover_cache.is_weak(etag)
     cache_control = (
-        "private, max-age=86400, immutable" if etag != "0" else "private, max-age=300"
+        f"private, max-age={kavita_cover_cache.WEAK_TTL}"
+        if weak
+        else "private, max-age=86400, immutable"
     )
     headers = {"Cache-Control": cache_control, "ETag": quoted}
-    if etag != "0" and etag in request.if_none_match:
+    if not weak and etag in request.if_none_match:
         return Response(status=304, headers=headers)
     return Response(data, mimetype=ctype, headers=headers)
 
