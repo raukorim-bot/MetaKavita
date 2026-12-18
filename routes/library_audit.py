@@ -120,6 +120,23 @@ def _guard_inventory_disabled():
     ), 403
 
 
+def _series_media_errors(api, series: dict) -> list:
+    """Fichiers illisibles de la série, ou liste vide (Kavita < 0.9.2, erreur).
+
+    Un appel global plutôt que `media-errors-for-series` : juste après le scan
+    qui la trouve, l'erreur d'une archive illisible n'a pas encore de série, et
+    seule la liste globale permet de la rattacher par dossier.
+    """
+    fetch = getattr(api, "get_media_errors_by_series", None)
+    if fetch is None:
+        return []
+    try:
+        return (fetch([series]) or {}).get(int(series.get("id") or 0)) or []
+    except Exception as e:
+        logging.warning("media errors %s: %s", series.get("id"), safe_exc_str(e))
+        return []
+
+
 def _build_full_report(series_id: int, *, with_catalog: bool = True) -> dict:
     config = load_config()
     api = _api()
@@ -161,7 +178,13 @@ def _build_full_report(series_id: int, *, with_catalog: bool = True) -> dict:
     catalog = apply_catalog_override(
         catalog, get_catalog_expected_override(series_id)
     )
-    report = build_volume_report(series_id, volumes, series_name=name, catalog=catalog)
+    report = build_volume_report(
+        series_id,
+        volumes,
+        series_name=name,
+        catalog=catalog,
+        media_errors=_series_media_errors(api, {**series, "id": series_id}),
+    )
     save_volume_report_cache(series_id, report)
     report["inventory_excluded"] = series_id in get_inventory_excluded_ids()
     return report
@@ -240,7 +263,11 @@ def series_volume_report_units(series_id: int):
             catalog or None, get_catalog_expected_override(series_id)
         )
         report = build_volume_report(
-            series_id, volumes, series_name=name or cached.get("series_name") or "", catalog=catalog
+            series_id,
+            volumes,
+            series_name=name or cached.get("series_name") or "",
+            catalog=catalog,
+            media_errors=_series_media_errors(api, {**series, "id": series_id}),
         )
         save_volume_report_cache(series_id, report)
         report["inventory_excluded"] = series_id in get_inventory_excluded_ids()

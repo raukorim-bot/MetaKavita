@@ -310,6 +310,47 @@ function _unitLabel(unit, tr) {
     return tr.audit_unit_volumes || 'volumes';
 }
 
+// Raisons de `MediaErrorReason` (Kavita 0.9.2), nommées par `kavita_api`.
+var _MEDIA_REASON_KEYS = {
+    unknown: 'audit_media_reason_unknown',
+    parse_failed: 'audit_media_reason_parse_failed',
+    no_series_name: 'audit_media_reason_no_series_name',
+    unreadable_archive: 'audit_media_reason_unreadable_archive',
+    corrupt_epub: 'audit_media_reason_corrupt_epub',
+    no_pages: 'audit_media_reason_no_pages',
+    cover_failed: 'audit_media_reason_cover_failed',
+    word_count_failed: 'audit_media_reason_word_count_failed',
+    io_error: 'audit_media_reason_io_error',
+    ambiguous_series: 'audit_media_reason_ambiguous_series',
+    kepub_conversion_failed: 'audit_media_reason_kepub_conversion_failed',
+};
+
+function _mediaReasonLabel(reason, tr) {
+    var key = _MEDIA_REASON_KEYS[reason] || 'audit_media_reason_unknown';
+    return tr[key] || reason || '?';
+}
+
+// Fichiers que Kavita n'a pas pu lire : un bloc à part, distinct des
+// métadonnées manquantes (un fichier illisible n'a souvent ni tome ni chapitre).
+function _mediaErrorsHtml(data, tr) {
+    var errors = data.media_errors || [];
+    if (!errors.length) return '';
+    var total = (data.stats || {}).unreadable_files || errors.length;
+    return '<div class="audit-media-errors">' +
+        '<p class="audit-media-errors-title">' +
+        _escHtml((tr.audit_unreadable_files || 'Fichiers illisibles') + ' : ' + total) + '</p>' +
+        '<p class="audit-hint">' + _escHtml(tr.audit_unreadable_hint || '') + '</p>' +
+        '<ul class="audit-media-errors-list">' +
+        errors.map(function (e) {
+            return '<li><strong>' + _escHtml(e.file || e.path || '') + '</strong> — ' +
+                _escHtml(_mediaReasonLabel(e.reason, tr)) +
+                '<br><code class="audit-media-errors-path">' + _escHtml(e.path || '') + '</code>' +
+                (e.details ? '<br><span class="muted">' + _escHtml(e.details) + '</span>' : '') +
+                '</li>';
+        }).join('') +
+        '</ul></div>';
+}
+
 function _renderVolumeReport(data) {
     var tr = _auditT();
     var meta = document.getElementById('volumeReportMeta');
@@ -409,8 +450,12 @@ function _renderVolumeReport(data) {
           get: function (u) { return u.has_summary ? '✓' : ''; } },
         { label: tr.audit_col_isbn || 'ISBN', get: function (u) { return u.isbn || ''; } },
         { label: tr.audit_col_flags || '', get: function (u) {
-              return u.is_special ? (tr.audit_flag_special || 'SP')
+              var flag = u.is_special ? (tr.audit_flag_special || 'SP')
                   : (u.is_loose ? (tr.audit_flag_loose || 'loose') : '');
+              if (u.unreadable) {
+                  flag = (flag ? flag + ' · ' : '') + (tr.audit_flag_unreadable || 'illisible');
+              }
+              return flag;
           } },
     ];
     var colsUsed = colDefs.filter(function (c) {
@@ -452,6 +497,7 @@ function _renderVolumeReport(data) {
               _escHtml(tr.audit_empty_series_label || 'Empty series (0 volumes)') +
               '</span></div>'
             : '') +
+        _mediaErrorsHtml(data, tr) +
         '<div class="audit-table-wrap"><table class="audit-table">' +
         '<thead><tr>' +
         cols.map(function (c) { return '<th>' + _escHtml(c) + '</th>'; }).join('') +

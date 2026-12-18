@@ -208,6 +208,18 @@ def _reusable_catalog(series_id: int):
     return dict(cat), int(count)
 
 
+def _media_errors_by_series(api, series_list) -> Dict[int, list]:
+    """Fichiers illisibles de tout le serveur par série, ou {} (Kavita < 0.9.2, erreur)."""
+    fetch = getattr(api, "get_media_errors_by_series", None)
+    if fetch is None:
+        return {}
+    try:
+        return fetch(series_list) or {}
+    except Exception as e:
+        logging.warning("[Inventaire] fichiers illisibles non lus : %s", safe_exc_str(e))
+        return {}
+
+
 def _run_scan(
     library_id, series_ids: List[int], with_catalog: bool, mode: str = "full"
 ) -> None:
@@ -240,6 +252,10 @@ def _run_scan(
                 targets.append(s)
         else:
             targets = api.get_all_series(library_id=api_library_id)
+
+        # Un seul appel pour tout le serveur (Kavita 0.9.2+), regroupé par série :
+        # jamais un appel par série sur une bibliothèque de mille séries.
+        media_errors_by_series = _media_errors_by_series(api, targets)
 
         cached = get_all_cached_data()
         excluded_ids = get_inventory_excluded_ids()
@@ -355,7 +371,11 @@ def _run_scan(
                 )
 
                 report = build_volume_report(
-                    sid, volumes, series_name=name, catalog=catalog
+                    sid,
+                    volumes,
+                    series_name=name,
+                    catalog=catalog,
+                    media_errors=media_errors_by_series.get(sid),
                 )
                 save_volume_report_cache(sid, report)
                 # Le flag et son compteur ne sont écrits qu'une fois l'analyse

@@ -5,14 +5,18 @@ Review tome (staging atelier, pas Kavita), jaquettes déjà dans Kavita. La page
 """
 from __future__ import annotations
 
+import logging
+
 from flask import Blueprint, Response, jsonify, request
 
 from config_manager import load_config
 from kavita_api import KavitaAPI
+from secure_logging import series_label
 from services import kavita_cover_cache
 from services.workshop import (
     begin_volume_review,
     confirm_volume_review,
+    forget_series_match,
     library_is_disabled,
     save_magic_override,
     send_selection,
@@ -336,6 +340,49 @@ def workshop_review_confirm(series_id):
         force=True,
     )
     return _send_response(result, t)
+
+
+#: Échec de « Oublier le mauvais appariement » -> (clé de message, statut HTTP).
+_FORGET_MATCH_ERRORS = {
+    "busy": ("workshop_busy", 409),
+    "unsupported": ("workshop_forget_match_unsupported", 409),
+    "not_found": ("workshop_forget_match_not_found", 404),
+    "error": ("workshop_forget_match_failed", 502),
+}
+
+
+@workshop_bp.route("/api/series/<int:series_id>/workshop/forget-match", methods=["POST"])
+def workshop_forget_match(series_id):
+    """Efface les identifiants externes dans Kavita et l'appariement mémorisé ici."""
+    t = _t()
+    result = forget_series_match(_api(), series_id)
+    if not result.get("success"):
+        key, status = _FORGET_MATCH_ERRORS.get(result.get("error"), _FORGET_MATCH_ERRORS["error"])
+        message = t.get(key, key)
+        if result.get("detail") and result.get("error") == "error":
+            message = f"{message} ({result['detail']})"
+        return jsonify({"success": False, "error": message, "reason": result.get("error")}), status
+    logging.info(
+        t.get(
+            "log_forget_match_done",
+            "🧹 [{0}] Appariement oublié : identifiants externes effacés dans Kavita, ID forcé et mémoire de MetaKavita retirés.",
+        ).format(series_label(result.get("series_name"), series_id))
+    )
+    if result.get("reviews_dropped"):
+        try:
+            from services.manual_review import emit_pending_count
+
+            emit_pending_count()
+        except Exception as exc:  # noqa: BLE001 - le compteur se recale au prochain chargement
+            logging.debug("forget-match: compteur de reviews non diffusé (%s)", exc)
+    return jsonify(
+        {
+            "success": True,
+            "message": t.get("workshop_forget_match_done", "Appariement oublié."),
+            "forced_cleared": bool(result.get("forced_cleared")),
+            "reviews_dropped": result.get("reviews_dropped") or 0,
+        }
+    )
 
 
 def _send_response(result: dict, t: dict):

@@ -49,3 +49,7 @@ The menu tells two families apart. Providers that *list a series' albums* bring 
 Hiding volume enrichment in [Light mode](dashboard.md#light-mode) also switches the pass off.
 
 See [Configuration](configuration.md) for `VOLUME_PROVIDER`, `VOLUME_NO_MANGA_FALLBACK`, and related keys.
+
+## Forget the match (Workshop, Kavita 0.9.2+)
+
+When a series was recognised as another work, **Forget the match** on its Workshop card erases the external identifiers Kavita holds for the series and its chapters, and what MetaKavita remembered: the forced id and provider, pending reviews and the memoised volume index. The alternative title, publisher preference and targeted fields are kept. The next pass starts from scratch. On an older Kavita nothing is changed and a message says so.

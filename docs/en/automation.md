@@ -72,3 +72,7 @@ See [Companion](companion.md).
 Unauthenticated liveness probe (Docker `HEALTHCHECK`, Kubernetes, Portainer, Uptime Kuma). It does not read config, open the database, or contact Kavita — a Kavita outage must not restart a healthy MetaKavita container.
 
 `commit` tells you **what your container is actually running**, where `version` only tells you what the changelog announced: that heading is written when a cycle opens, so an image built between two releases already carries the next number. If your server has been up for a while, compare this commit with the release's. The same identifier appears, shortened, in the About window. Outside a container the field stays empty.
+
+## Waiting for Kavita scans (Kavita 0.9.2+)
+
+While Kavita scans a library, batch, auto-sync and webhook do not write: they wait for the scan to end, 10 minutes at most, then carry on. The log says when the wait starts and ends. A series you ask for by hand is not held back on purpose, but it queues behind a batch that is waiting. Turn it off in Config (`WAIT_FOR_KAVITA_SCAN`). On an older Kavita nothing waits.

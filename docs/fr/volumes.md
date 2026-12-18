@@ -49,3 +49,7 @@ Le menu distingue deux familles. Ceux qui *listent les albums d'une série* les 
 Masquer les tomes dans le [mode léger](dashboard.md#mode-léger) éteint aussi la passe.
 
 Voir [Configuration](configuration.md) pour `VOLUME_NO_MANGA_FALLBACK` et les autres clés.
+
+## Oublier l'appariement (Atelier, Kavita 0.9.2+)
+
+Quand une série a été reconnue comme une autre œuvre, **Oublier l'appariement**, sur sa carte de l'Atelier, efface les identifiants externes que Kavita garde pour la série et ses chapitres, et ce que MetaKavita avait retenu : l'ID et le fournisseur forcés, les reviews en attente et l'index de tomes mémorisé. Le titre alternatif, la préférence d'éditeur et les champs ciblés sont gardés. La passe suivante repart de zéro. Sur un Kavita plus ancien, rien n'est modifié et un message le dit.

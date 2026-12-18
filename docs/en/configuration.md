@@ -61,6 +61,7 @@ Most settings below are also editable in the **Global Configuration** modal (⚙
 | `AUTO_SYNC_TRIGGER` | `interval` (every N minutes) or `scan` (after a Kavita library scan). Exclusive. | `interval` |
 | `AUTO_SYNC_INTERVAL` | Minutes between polls when the trigger is `interval` (minimum 1 while that trigger is on). `0` is still a stored leftover while the master switch is off — the Config form must not reject it. | `360` if enabled |
 | `AUTO_SYNC_CATCHUP_HOURS` | Safety net on the `scan` trigger: at most one catalogue check every N hours (`0` = off). | `24` |
+| `WAIT_FOR_KAVITA_SCAN` | Batch, auto-sync and webhook wait while Kavita scans a library (10 minutes at most per scan), then carry on. A series asked for by hand queues behind that wait. Needs Kavita 0.9.2 and an admin API key; otherwise nothing waits. | `true` |
 | `AUTO_SYNC_MODE` | `auto`, `review` or `super` for Auto-sync jobs only. | `auto` |
 | `AUTO_SYNC_FORCE_UPDATE` | Force update on Auto-sync jobs when the mode is Auto. | `false` |
 | `DISABLED_LIBRARIES` | Comma-separated Kavita library IDs to exclude from **auto-sync polling** only. Empty = all enabled. Dashboard, manual batch, and webhook are not filtered. | _(empty)_ |

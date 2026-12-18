@@ -61,6 +61,7 @@ La plupart des réglages ci-dessous se retrouvent aussi dans la **Configuration 
 | `AUTO_SYNC_TRIGGER` | `interval` (toutes les N minutes) ou `scan` (après un scan de bibliothèque Kavita). Exclusifs. | `interval` |
 | `AUTO_SYNC_INTERVAL` | Minutes entre deux tours si le déclencheur est `interval` (minimum 1 tant que ce déclencheur est allumé). `0` reste une valeur stockée tant que l'interrupteur maître est éteint — le formulaire Config ne doit pas la refuser. | `360` si allumé |
 | `AUTO_SYNC_CATCHUP_HOURS` | Filet du déclencheur `scan` : au plus une vérif de catalogue toutes les N heures (`0` = off). | `24` |
+| `WAIT_FOR_KAVITA_SCAN` | Lot, auto-sync et webhook attendent pendant que Kavita scanne une bibliothèque (10 minutes au plus par scan), puis continuent. Une série demandée à la main patiente derrière cette attente. Demande Kavita 0.9.2 et une clé d'API administrateur ; sinon rien n'attend. | `true` |
 | `AUTO_SYNC_MODE` | `auto`, `review` ou `super` pour les jobs Auto-sync seulement. | `auto` |
 | `AUTO_SYNC_FORCE_UPDATE` | Force update sur les jobs Auto-sync si le mode est Auto. | `false` |
 | `DISABLED_LIBRARIES` | IDs exclus du **polling auto-sync** uniquement (dénylist, virgules). Vide = auto-sync toutes. Dashboard, batch manuel et webhook non filtrés. | _(vide)_ |

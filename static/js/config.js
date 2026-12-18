@@ -518,6 +518,8 @@ function saveConfig(options) {
     if (autoSyncEnabled) formData.append('AUTO_SYNC_ENABLED', autoSyncEnabled.checked ? 'true' : 'false');
     const autoSyncForce = document.getElementById('config_auto_sync_force_update');
     if (autoSyncForce) formData.append('AUTO_SYNC_FORCE_UPDATE', autoSyncForce.checked ? 'true' : 'false');
+    const waitForScan = document.getElementById('config_wait_for_kavita_scan');
+    if (waitForScan) formData.append('WAIT_FOR_KAVITA_SCAN', waitForScan.checked ? 'true' : 'false');
 
     // Mode léger : envoyé à chaque enregistrement, y compris depuis une bascule
     // de la barre latérale, pour que les trois cases ne dépendent pas de la

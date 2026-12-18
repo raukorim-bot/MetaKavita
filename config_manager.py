@@ -133,6 +133,9 @@ def load_config():
             "AUTO_SYNC_MODE": "auto",  # auto | review | super
             "AUTO_SYNC_FORCE_UPDATE": False,
             "AUTO_SYNC_CATCHUP_HOURS": 24,
+            # Kavita 0.9.2+ : lot, auto-sync et webhook attendent la fin d'un scan
+            # de bibliothèque avant d'écrire (plafond 30 min). Coupé = comme avant.
+            "WAIT_FOR_KAVITA_SCAN": True,
             # Dénylist d'IDs exclus du polling auto-sync uniquement (virgules). Vide = auto-sync toutes.
             # Dashboard, batch manuel et webhook ne sont pas filtrés.
             "DISABLED_LIBRARIES": "",
@@ -401,7 +404,7 @@ def load_config():
             "LIBRARY_INVENTORY_ENABLED",
             "VOLUME_ENRICHMENT_ENABLED", "VOLUME_FORCE_OVERWRITE", "VOLUME_ENRICH_CREDITS",
             "VOLUME_ENRICH_EXPERIMENTAL",
-            "AUTO_SYNC_FORCE_UPDATE",
+            "AUTO_SYNC_FORCE_UPDATE", "WAIT_FOR_KAVITA_SCAN",
             "UI_SHOW_MANUAL_REVIEW", "UI_SHOW_INVENTORY", "UI_SHOW_VOLUMES",
             "UI_SHOW_FIELD_MAPPING", "FIELD_MAPPING_ENABLED",
         ]:

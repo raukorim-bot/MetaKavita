@@ -1,6 +1,7 @@
 import logging
 import base64
 import json
+import re
 import time
 import unicodedata
 import requests
@@ -310,6 +311,140 @@ def lock_keys_from_payload(*payloads) -> list:
             if key.endswith("Locked") and value is True and key not in keys:
                 keys.append(key)
     return keys
+
+
+# --- Kavita 0.9.2 : routes récentes -------------------------------------------
+#
+# Trois routes que MetaKavita lit ou appelle n'existent qu'à partir de Kavita
+# 0.9.2. Sur un Kavita plus ancien, chacune rend 404 : l'appelant reçoit alors un
+# résultat neutre (liste vide, « inconnu »), et la route n'est pas redemandée
+# avant `_ROUTE_UNSUPPORTED_TTL_S` — une bibliothèque de mille séries ne doit pas
+# payer mille 404.
+
+#: `MediaErrorReason` (Kavita 0.9.2) -> nom stable. Kavita sérialise ses
+#: énumérations en entiers ; le nom C# est accepté aussi, par prudence.
+MEDIA_ERROR_REASONS = {
+    0: "unknown",
+    1: "parse_failed",
+    2: "no_series_name",
+    3: "unreadable_archive",
+    5: "corrupt_epub",
+    6: "no_pages",
+    7: "cover_failed",
+    8: "word_count_failed",
+    9: "io_error",
+    10: "metadata_unreadable",
+    11: "epub_not_strict",
+    12: "ambiguous_series",
+    13: "kepub_conversion_failed",
+}
+
+#: `MediaErrorReasons.Imported` : le scan a tout de même importé le fichier.
+#: Kavita ne le compte pas parmi ses fichiers illisibles ; MetaKavita non plus.
+MEDIA_ERROR_IMPORTED_REASONS = frozenset({"metadata_unreadable", "epub_not_strict"})
+
+#: Messages de progression d'un scan dans `ActivitySnapshotDto.running`
+#: (`MessageFactory.FileScanProgress` et `MessageFactory.ScanProgress`). Les
+#: autres tâches (jaquettes, comptage de mots, sauvegarde) n'écrivent pas les
+#: métadonnées d'une série.
+KAVITA_SCAN_PROGRESS_NAMES = frozenset({"FileScanProgress", "ScanProgress"})
+
+#: Délai avant de redemander une route qu'un Kavita a dite absente : une mise à
+#: jour de Kavita finit par être vue sans redémarrer MetaKavita.
+_ROUTE_UNSUPPORTED_TTL_S = 3600
+
+#: Le message d'exception d'un fichier illisible peut faire plusieurs Ko.
+_MEDIA_ERROR_DETAILS_MAX = 300
+
+_CAMEL_RE = re.compile(r"(?<!^)(?=[A-Z])")
+
+
+def _media_error_reason_key(raw) -> str:
+    if isinstance(raw, bool) or raw is None:
+        return "unknown"
+    if isinstance(raw, int):
+        return MEDIA_ERROR_REASONS.get(raw, "unknown")
+    text = str(raw).strip()
+    if text.lstrip("-").isdigit():
+        return MEDIA_ERROR_REASONS.get(int(text), "unknown")
+    snake = _CAMEL_RE.sub("_", text).lower()
+    return snake if snake in MEDIA_ERROR_REASONS.values() else "unknown"
+
+
+def normalize_media_error(raw) -> Optional[dict]:
+    """Une `MediaErrorDto` -> un fichier que Kavita n'a pas pu lire, ou None.
+
+    Écarte ce que Kavita écarte de son propre décompte : une erreur que
+    l'administrateur a masquée, et un fichier importé malgré l'erreur.
+    """
+    if not isinstance(raw, dict) or raw.get("isDismissed"):
+        return None
+    path = str(raw.get("filePath") or "").strip()
+    if not path:
+        return None
+    reason = _media_error_reason_key(raw.get("reason"))
+    if reason in MEDIA_ERROR_IMPORTED_REASONS:
+        return None
+    details = " ".join(str(raw.get("details") or "").split())
+    if len(details) > _MEDIA_ERROR_DETAILS_MAX:
+        details = details[: _MEDIA_ERROR_DETAILS_MAX - 1] + "…"
+    try:
+        series_id = int(raw.get("seriesId")) if raw.get("seriesId") is not None else None
+    except (TypeError, ValueError):
+        series_id = None
+    return {
+        "path": path,
+        "file": path.replace("\\", "/").rsplit("/", 1)[-1],
+        "reason": reason,
+        "details": details,
+        "series_id": series_id,
+        "last_seen": str(raw.get("lastSeenUtc") or raw.get("createdUtc") or ""),
+    }
+
+
+def _norm_folder(path) -> str:
+    return str(path or "").replace("\\", "/").rstrip("/")
+
+
+def _series_folders(series_list) -> list:
+    """(dossier, id de série, id de bibliothèque) pour chaque `SeriesDto`."""
+    out = []
+    for s in series_list or []:
+        if not isinstance(s, dict) or not s.get("id"):
+            continue
+        for key in ("folderPath", "lowestFolderPath"):
+            folder = _norm_folder(s.get(key))
+            if folder:
+                out.append((folder, int(s["id"]), s.get("libraryId")))
+    return out
+
+
+def _series_by_folder(err: dict, library_id, folders: list) -> Optional[int]:
+    """Série dont le dossier contient le fichier ; None si aucune ou plusieurs."""
+    path = _norm_folder(err.get("path"))
+    best_len, found = -1, set()
+    for folder, sid, lib in folders:
+        if library_id is not None and lib is not None and str(lib) != str(library_id):
+            continue
+        if not path.startswith(folder + "/"):
+            continue
+        if len(folder) > best_len:
+            best_len, found = len(folder), {sid}
+        elif len(folder) == best_len:
+            found.add(sid)
+    return next(iter(found)) if len(found) == 1 else None
+
+
+def _route_is_missing(res) -> bool:
+    """La réponse dit-elle que la route n'existe pas sur ce Kavita ?
+
+    ASP.NET rend un 404 au corps vide pour une route inconnue ; un `NotFound()`
+    de contrôleur (série inconnue) porte un `application/problem+json`.
+    """
+    code = getattr(res, "status_code", None)
+    if code == 405:
+        return True
+    return code == 404 and not str(getattr(res, "text", "") or "").strip()
 
 
 class KavitaAPI:
@@ -1603,6 +1738,150 @@ class KavitaAPI:
         except Exception as e:
             logging.error("[Kavita] jaquette %s %s : %s", name, entity_id, safe_exc_str(e))
             return None, "kavita_unreachable"
+
+    # --- Kavita 0.9.2 : erreurs de média, identifiants externes, activité ------
+
+    #: (url du serveur, route) -> instant (monotone) où ce Kavita l'a dite absente
+    #: ou interdite. Partagé entre instances : `KavitaAPI` vit souvent le temps
+    #: d'une requête.
+    _unavailable_routes = {}
+
+    def _route_known_unavailable(self, route: str) -> bool:
+        key = (self.url, route)
+        seen = KavitaAPI._unavailable_routes.get(key)
+        if seen is None:
+            return False
+        if time.monotonic() - seen < _ROUTE_UNSUPPORTED_TTL_S:
+            return True
+        KavitaAPI._unavailable_routes.pop(key, None)
+        return False
+
+    def _note_route_unavailable(self, route: str, why: str) -> None:
+        KavitaAPI._unavailable_routes[(self.url, route)] = time.monotonic()
+        logging.info("[Kavita] %s indisponible sur ce serveur (%s) — plus redemandée pendant une heure", route, why)
+
+    def _get_recent_route(self, route: str, query: str = "", timeout: float = 20):
+        """GET d'une route de Kavita 0.9.2. Rend (json, état), état ∈ ok / unavailable / error.
+
+        Ne lève jamais. 404 (route inconnue) et 403 (clé sans droit
+        d'administration) sont mémorisés ; une erreur réseau ne l'est pas.
+        """
+        if self._route_known_unavailable(route):
+            return None, "unavailable"
+        try:
+            res = self._send("get", f"{self.url}{route}{query}", timeout=timeout)
+        except Exception as e:
+            logging.warning("[Kavita] %s injoignable : %s", route, safe_exc_str(e))
+            return None, "error"
+        if res is None:
+            return None, "error"
+        if _route_is_missing(res):
+            self._note_route_unavailable(route, "Kavita antérieur à 0.9.2")
+            return None, "unavailable"
+        if res.status_code == 403:
+            self._note_route_unavailable(route, "clé sans droit d'administration")
+            return None, "unavailable"
+        if res.status_code != 200:
+            logging.warning("[Kavita] %s : HTTP %s", route, res.status_code)
+            return None, "error"
+        try:
+            return res.json(), "ok"
+        except ValueError:
+            logging.warning("[Kavita] %s : réponse illisible", route)
+            return None, "error"
+
+    def get_media_errors_by_series(self, series_list=None) -> dict:
+        """Fichiers que Kavita n'a pas pu lire, regroupés par série : {id: [...]}.
+
+        Un seul appel pour tout le serveur (`GET /api/Server/media-errors`), jamais
+        un par série. La route existe depuis longtemps, mais ce n'est qu'à partir
+        de Kavita 0.9.2 qu'elle dit à quelle série appartient le fichier : sans
+        `seriesId`, rien n'est rattachable, et le résultat est vide.
+
+        Kavita note l'erreur d'une archive illisible avant d'avoir rangé le
+        fichier dans une série : juste après le scan qui l'a trouvée, `seriesId`
+        est encore nul (vu sur Kavita 0.9.2). `series_list` (des `SeriesDto`)
+        permet alors de la rattacher par dossier, comme Kavita le fait lui-même
+        pour les erreurs de son scanner. Ne lève jamais.
+        """
+        route = "/api/Server/media-errors"
+        data, state = self._get_recent_route(route, timeout=30)
+        if state != "ok" or not isinstance(data, list):
+            return {}
+        if data and not any(isinstance(x, dict) and "seriesId" in x for x in data):
+            self._note_route_unavailable(route, "Kavita antérieur à 0.9.2, erreurs sans série")
+            return {}
+        folders = _series_folders(series_list)
+        grouped = {}
+        for raw in data:
+            err = normalize_media_error(raw)
+            if not err:
+                continue
+            sid = err["series_id"] or _series_by_folder(err, raw.get("libraryId"), folders)
+            if sid:
+                grouped.setdefault(sid, []).append(err)
+        return grouped
+
+    def clear_series_external_ids(self, series_id) -> Tuple[str, str]:
+        """Efface tous les identifiants externes d'une série et de ses chapitres.
+
+        `POST /api/Series/clear-external-ids` (Kavita 0.9.2+, administrateur).
+        Rend (état, détail), état ∈ ok / unsupported / not_found / error. Ne
+        lève jamais.
+        """
+        route = "/api/Series/clear-external-ids"
+        if self._route_known_unavailable(route):
+            return "unsupported", ""
+        try:
+            sid = int(series_id)
+        except (TypeError, ValueError):
+            return "not_found", ""
+        try:
+            res = self._send("post", f"{self.url}{route}?seriesId={sid}", timeout=self._write_timeout())
+        except Exception as e:
+            logging.warning("[Kavita] clear-external-ids(%s) : %s", sid, safe_exc_str(e))
+            return "error", safe_exc_str(e)
+        if res is None:
+            return "error", self.t.get("msg_not_authenticated", "Non authentifié")
+        if res.status_code in (200, 204):
+            return "ok", ""
+        if _route_is_missing(res):
+            self._note_route_unavailable(route, "Kavita antérieur à 0.9.2")
+            return "unsupported", ""
+        if res.status_code == 404:
+            return "not_found", ""
+        return "error", f"HTTP {res.status_code}"
+
+    def get_scan_activity(self) -> Optional[dict]:
+        """Un scan de bibliothèque tourne-t-il dans Kavita ? (Kavita 0.9.2+)
+
+        Lit `GET /api/Server/activity`. Rend None quand on ne peut pas le savoir
+        (Kavita plus ancien, clé sans droit d'administration, erreur), sinon
+        {"scanning": bool, "library_ids": [...], "titles": [...]}. Ne lève jamais.
+        """
+        data, state = self._get_recent_route("/api/Server/activity", timeout=10)
+        if state != "ok" or not isinstance(data, dict):
+            return None
+        running = data.get("running")
+        if not isinstance(running, list):
+            return None
+        library_ids = set()
+        titles = []
+        scanning = False
+        for msg in running:
+            if not isinstance(msg, dict) or msg.get("name") not in KAVITA_SCAN_PROGRESS_NAMES:
+                continue
+            scanning = True
+            body = msg.get("body") if isinstance(msg.get("body"), dict) else {}
+            try:
+                if body.get("libraryId") is not None:
+                    library_ids.add(int(body.get("libraryId")))
+            except (TypeError, ValueError):
+                pass
+            title = str(msg.get("title") or "").strip()
+            if title and title not in titles:
+                titles.append(title)
+        return {"scanning": scanning, "library_ids": sorted(library_ids), "titles": titles}
 
     def scan_library(self, library_id: Any) -> bool:
         """Déclenche un scan de bibliothèque dans Kavita (POST /api/Library/scan).

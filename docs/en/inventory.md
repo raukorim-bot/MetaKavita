@@ -63,3 +63,7 @@ Expected counts can be forced by hand (**Forced expected** in the [volume report
 Switch it off from the sidebar (**Inventory** category) and the panel, badges and API all go away. Hiding Inventory in [Light mode](dashboard.md#light-mode) also switches it off.
 
 See [Volumes](volumes.md) for writing per-album metadata.
+
+## Unreadable files (Kavita 0.9.2+)
+
+The volume report lists, apart from missing metadata, the files Kavita could not read: name, location and reason. A volume whose file is concerned is flagged in the table. Repair or replace the file, then scan the library in Kavita. Errors you dismissed in Kavita are left out. On an older Kavita the block does not appear.

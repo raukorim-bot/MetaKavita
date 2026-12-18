@@ -294,6 +294,14 @@
                                 </div>
                             </div>
 
+                            <div class="config-option-card">
+                                <label class="checkbox-label">
+                                    <input type="checkbox" id="config_wait_for_kavita_scan" value="true" {% if config.get('WAIT_FOR_KAVITA_SCAN', True) is not false %}checked{% endif %}>
+                                    <strong>{{ t.wait_for_kavita_scan }}</strong>
+                                </label>
+                                <p class="field-hint m-0">{{ t.wait_for_kavita_scan_hint }}</p>
+                            </div>
+
                             <div class="form-group">
                                 <label>{{ t.sync_libraries_label }}</label>
                                 <p class="field-hint">{{ t.sync_libraries_desc }}</p>
