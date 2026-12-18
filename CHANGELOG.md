@@ -1,8 +1,9 @@
-## [1.7.4] - 2026-12-18 (Kavita 0.9.2)
+## [1.7.4] - 2026-12-18 (Kavita 0.9.2, and pages that stand on their own)
 
 EN
 ### ⚠️ Good to know
-Counted from **1.7.3**. A short release, for one Kavita release.
+Counted from **1.7.3**. A short release: one Kavita release to follow, and what an audit of the running application turned up.
+* **MetaKavita inside a dashboard? One variable to set.** Pages now refuse to be displayed inside another site. If you embed MetaKavita in Organizr, Homarr or a similar dashboard served from another address, add `FRAME_ANCESTORS=https://your-dashboard` to the container's environment. Everyone else has nothing to do.
 * **Kavita 0.9.2: nothing to prepare.** One thing needed adapting, and it only concerned what the Workshop displays; it is done. On an older Kavita, nothing changes for you.
 
 ### ✨ What's new
@@ -10,10 +11,19 @@ Counted from **1.7.3**. A short release, for one Kavita release.
 
 ### 🐛 Bug Fixes
 * **BF216. On Kavita 0.9.2, the Workshop shows the cover you just sent** — Kavita 0.9.2 no longer says which image file a cover is, and the Workshop relied on that to know when to refresh the copy it keeps: after a new cover was sent, the previous one stayed on screen. MetaKavita now remembers each cover it sends and refreshes it at once; a cover changed from Kavita itself shows up within about five minutes. The Inventory also recognises a volume's cover on 0.9.2. Tests: `tests/test_kavita_092_covers.py`.
+* **BF217. The live log and the statistics page no longer need the Internet** — Two libraries were fetched from public CDNs on every visit. On a server or a browser with no Internet access, the live log stayed silent and the statistics page drew no chart. Both now ship with MetaKavita, so every page works on an isolated network, and no third-party script runs in your administration pages any more. Tests: `tests/test_security_headers.py`.
+
+### 🔒 Security
+* **BF218. MetaKavita can no longer be displayed inside another site** — No page carried the headers that stop a third-party site from framing it, guessing a file type or learning the address you came from. They are now set on every response. The Companion's Super Review inside Kavita is unaffected. If you show MetaKavita inside a dashboard such as Organizr or Homarr, declare its address in the `FRAME_ANCESTORS` environment variable. Tests: `tests/test_security_headers.py`.
+
+### 🏗️ Internal maintenance
+This section is for whoever reads the code; nothing here changes what you see.
+* **`app.py` is readable again (no C/BF code)** — The file had once been saved in the wrong encoding, and every accent in its comments had turned into two or three stray characters. Comments and docstrings only: not one line of code changes.
 
 FR
 ### ⚠️ À savoir
-Comptée depuis la **1.7.3**. Une version courte, pour une version de Kavita.
+Comptée depuis la **1.7.3**. Une version courte : une version de Kavita à suivre, et ce qu'un audit de l'application lancée a fait ressortir.
+* **MetaKavita dans un tableau de bord ? Une variable à poser.** Les pages refusent désormais d'être affichées à l'intérieur d'un autre site. Si vous intégrez MetaKavita à Organizr, Homarr ou un tableau de bord du même genre servi par une autre adresse, ajoutez `FRAME_ANCESTORS=https://votre-tableau-de-bord` à l'environnement du conteneur. Tous les autres n'ont rien à faire.
 * **Kavita 0.9.2 : rien à préparer.** Un seul point demandait une adaptation, et il ne touchait que ce qu'affiche l'Atelier ; elle est faite. Sur une version de Kavita antérieure, rien ne change pour vous.
 
 ### ✨ Nouveautés
@@ -21,6 +31,14 @@ Comptée depuis la **1.7.3**. Une version courte, pour une version de Kavita.
 
 ### 🐛 Correctifs
 * **BF216. Sur Kavita 0.9.2, l'Atelier montre la jaquette que vous venez d'envoyer** — Kavita 0.9.2 ne dit plus quel fichier image porte une jaquette, et l'Atelier s'y fiait pour savoir quand rafraîchir la copie qu'il garde : après l'envoi d'une nouvelle jaquette, la précédente restait à l'écran. MetaKavita retient désormais chaque jaquette qu'il envoie et la rafraîchit aussitôt ; une jaquette changée depuis Kavita même apparaît en cinq minutes environ. L'Inventaire reconnaît aussi la jaquette d'un tome sur la 0.9.2. Tests : `tests/test_kavita_092_covers.py`.
+* **BF217. Le journal en direct et la page de statistiques n'ont plus besoin d'Internet** — Deux bibliothèques étaient téléchargées depuis des CDN publics à chaque visite. Sur un serveur ou un navigateur sans accès à Internet, le journal en direct restait muet et la page de statistiques ne dessinait aucun graphique. Elles sont désormais livrées avec MetaKavita : toutes les pages fonctionnent sur un réseau isolé, et plus aucun script tiers ne s'exécute dans vos pages d'administration. Tests : `tests/test_security_headers.py`.
+
+### 🔒 Sécurité
+* **BF218. MetaKavita ne peut plus être affiché à l'intérieur d'un autre site** — Aucune page ne portait les en-têtes qui empêchent un site tiers de l'encadrer, de deviner un type de fichier ou d'apprendre l'adresse d'où vous venez. Ils sont maintenant posés sur chaque réponse. La Super Review du Companion dans Kavita n'est pas concernée. Si vous affichez MetaKavita dans un tableau de bord comme Organizr ou Homarr, déclarez son adresse dans la variable d'environnement `FRAME_ANCESTORS`. Tests : `tests/test_security_headers.py`.
+
+### 🏗️ Maintenance interne
+Cette section s'adresse à qui lit le code ; rien ici ne change ce que vous voyez.
+* **`app.py` est de nouveau lisible (sans code C/BF)** — Le fichier avait été enregistré une fois dans le mauvais encodage, et chaque accent de ses commentaires s'était changé en deux ou trois caractères parasites. Commentaires et docstrings seulement : pas une ligne de code ne change.
 
 ---
 

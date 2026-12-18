@@ -62,7 +62,7 @@
             border-radius: 0;
         }
     </style>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.js"></script>
+    <script src="{{ url_for('static', filename='vendor/socket.io-4.0.1.min.js') }}"></script>
     <script>
         window.ROOT_PATH = "{{ request.script_root }}";
         window.KAVITA_UI_URL = {{ kavita_ui_url|tojson }};

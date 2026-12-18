@@ -250,7 +250,9 @@ def test_stats_page_shows_charts_and_lifetime(pages_client, isolated_db, monkeyp
     response = pages_client.get("/stats")
     assert response.status_code == 200
     html = response.get_data(as_text=True)
-    assert "chart.js" in html.lower()
+    # Chart.js est servi par MetaKavita lui-même (BF217), plus par un CDN.
+    assert "/static/vendor/chart-" in html
+    assert "cdn.jsdelivr.net" not in html
     assert "chartStatus" in html
     assert "chartHitMiss" in html
     assert "Séries enrichies" in html
